@@ -198,14 +198,18 @@ export function resolveRouteMeta(params: {
     } else {
       title = `Product Overview | ${titleSuffix}`;
     }
-  } else if (cleanPath === '/learn') {
+  } else if (cleanPath === '/learn' || cleanPath === '/courses') {
+    canonicalUrl = `${canonicalOrigin}/learn`;
     applyPageSeo(
       findSeo('learn'),
-      `NexaFlow Learn | Practical AI, Data & Engineering Courses`,
+      `NexaFlow Courses | Practical AI, Data & Engineering Courses`,
       globalDescription
     );
-  } else if (cleanPath.startsWith('/learn/')) {
-    const slug = cleanPath.slice('/learn/'.length);
+  } else if (cleanPath.startsWith('/learn/') || cleanPath.startsWith('/courses/')) {
+    const slug = cleanPath.startsWith('/courses/')
+      ? cleanPath.slice('/courses/'.length)
+      : cleanPath.slice('/learn/'.length);
+    canonicalUrl = `${canonicalOrigin}/learn/${slug}`;
     const course = featuredCourses.find((c) => c.slug === slug);
     if (course) {
       title = course.seoTitle?.trim() || `${course.title} | NexaFlow Learn`;

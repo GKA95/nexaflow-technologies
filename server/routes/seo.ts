@@ -82,6 +82,15 @@ function getBaseUrl(req: Request, canonicalOverride?: string): string {
   if (canonicalOverride?.trim()) {
     return canonicalOverride.trim().replace(/\/+$/, '');
   }
+  const configuredAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (
+    process.env.NODE_ENV === 'production' &&
+    configuredAppUrl &&
+    /^https?:\/\//i.test(configuredAppUrl) &&
+    !configuredAppUrl.includes('MY_APP_URL')
+  ) {
+    return configuredAppUrl;
+  }
   return resolveRequestBaseUrl(req);
 }
 
@@ -478,6 +487,12 @@ export async function resolveSeoMetadataForPath(
     }
   }
 
+  if (targetPath === '/courses') {
+    targetPath = '/learn';
+  } else if (targetPath.startsWith('/courses/')) {
+    targetPath = `/learn/${targetPath.slice('/courses/'.length)}`;
+  }
+
   const ctx = await resolveSiteContext(req);
   const defaultSeoMap = new Map(DEFAULT_SEO_PAGES.map((p) => [p.pageKey, p]));
 
@@ -502,7 +517,7 @@ export async function resolveSeoMetadataForPath(
   const crawlerLinks: Array<{ href: string; label: string }> = [
     { href: '/solutions', label: 'Solutions & Services' },
     { href: '/products', label: 'Products & Platforms' },
-    { href: '/learn', label: 'NexaFlow Learn Courses' },
+    { href: '/learn', label: 'Courses' },
     { href: '/insights', label: 'Insights & Resources' },
     { href: '/about', label: 'About NexaFlow' },
     { href: '/contact', label: 'Contact & Consultation' },
@@ -1450,7 +1465,7 @@ export async function renderSeoInjectedHtml(
     }
 
     html = html.replace(
-      /<div id="root"><\/div>/i,
+      /<div\b[^>]*id=["']root["'][^>]*>\s*<\/div>/i,
       `<div id="root">${ssrMarkup}</div>`
     );
 

@@ -370,10 +370,11 @@ describe('Express 4 async safety and API endpoint regression checks', () => {
   });
 
   test('serves image-enabled sitemap.xml, robots.txt, and BreadcrumbList metadata cleanly', async () => {
-    const [sitemapRes, robotsRes, metaRes] = await Promise.all([
+    const [sitemapRes, robotsRes, metaRes, coursesAliasRes] = await Promise.all([
       fetch(`${baseUrl}/sitemap.xml`),
       fetch(`${baseUrl}/robots.txt`),
       fetch(`${baseUrl}/api/seo/metadata?path=/learn`),
+      fetch(`${baseUrl}/api/seo/metadata?path=/courses`),
     ]);
 
     assert.equal(sitemapRes.status, 200);
@@ -399,6 +400,16 @@ describe('Express 4 async safety and API endpoint regression checks', () => {
     );
     assert.ok(types.includes('CollectionPage'));
     assert.ok(types.includes('BreadcrumbList'));
+
+    assert.equal(coursesAliasRes.status, 200);
+    const coursesAliasJson = (await coursesAliasRes.json()) as {
+      ok?: boolean;
+      path?: string;
+      meta?: { canonicalUrl?: string };
+    };
+    assert.equal(coursesAliasJson.ok, true);
+    assert.equal(coursesAliasJson.path, '/learn');
+    assert.match(String(coursesAliasJson.meta?.canonicalUrl), /\/learn$/);
   });
 
   test('protects /api/admin/media/config and /api/admin/media/upload against unauthenticated requests', async () => {

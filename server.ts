@@ -25,6 +25,25 @@ async function startServer() {
   }
 
   if (!isProd) {
+    const crawlerUaPattern =
+      /([Gg]ooglebot|[Bb]ingbot|[Dd]uck[Dd]uck[Bb]ot|[Yy]andex[Bb]ot|[Bb]aiduspider|[Ff]acebookexternalhit|[Tt]witterbot|[Ll]inked[Ii]n[Bb]ot|[Ww]hats[Aa]pp|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Aa]pplebot|[Gg][Pp][Tt][Bb]ot|[Oo][Aa][Ii]-[Ss]earch[Bb]ot|[Cc]hat[Gg][Pp][Tt]-[Uu]ser|[Pp]erplexity[Bb]ot|[Cc]laude[Bb]ot|[Aa]nthropic-[Aa][Ii]|[Cc][Cc][Bb]ot)/;
+    app.get('*', (req, res, next) => {
+      const p = req.path || '/';
+      if (
+        p.startsWith('/api') ||
+        p.startsWith('/@') ||
+        p.startsWith('/src/') ||
+        p.startsWith('/node_modules/') ||
+        /\.[a-z0-9]+$/i.test(p)
+      ) {
+        return next();
+      }
+      const ua = String(req.headers['user-agent'] || '');
+      if (crawlerUaPattern.test(ua)) {
+        return void renderSeoInjectedHtml(req, res);
+      }
+      return next();
+    });
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
