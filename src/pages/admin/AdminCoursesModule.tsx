@@ -196,13 +196,23 @@ export function AdminCoursesModule() {
   };
 
   const togglePublish = async (c: CourseItem) => {
-    await apiFetch(`/api/admin/courses/${c._id}`, {
+    const nextPublished = !c.published;
+    const res = await apiFetch(`/api/admin/courses/${c._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ published: !c.published }),
+      body: JSON.stringify({ published: nextPublished }),
     });
-    loadCourses();
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      showToast(d.error || 'Could not update course publish status.', 'error');
+      return;
+    }
+    showToast(
+      nextPublished ? `"${c.title}" published.` : `"${c.title}" unpublished.`,
+      'success'
+    );
+    await loadCourses();
     refreshBootstrap();
   };
 

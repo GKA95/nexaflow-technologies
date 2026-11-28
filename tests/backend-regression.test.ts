@@ -40,7 +40,18 @@ import {
   isHtmlContent,
   plainTextToHtml,
 } from '../server/shared/richText.js';
-import { courseWriteSchema } from '../server/shared/validation.js';
+import {
+  articlePatchSchema,
+  couponPatchSchema,
+  coursePatchSchema,
+  courseWriteSchema,
+  lessonPatchSchema,
+  modulePatchSchema,
+  productPatchSchema,
+  servicePatchSchema,
+  testimonialPatchSchema,
+  workShowcasePatchSchema,
+} from '../server/shared/validation.js';
 import { buildValidActiveEnrolmentPipeline } from '../server/utils/enrolments.js';
 import {
   assertPublicSafeUrl,
@@ -370,8 +381,9 @@ describe('Express 4 async safety and API endpoint regression checks', () => {
   });
 
   test('serves image-enabled sitemap.xml, robots.txt, and BreadcrumbList metadata cleanly', async () => {
-    const [sitemapRes, robotsRes, metaRes, coursesAliasRes] = await Promise.all([
+    const [sitemapRes, xslRes, robotsRes, metaRes, coursesAliasRes] = await Promise.all([
       fetch(`${baseUrl}/sitemap.xml`),
+      fetch(`${baseUrl}/sitemap.xsl`),
       fetch(`${baseUrl}/robots.txt`),
       fetch(`${baseUrl}/api/seo/metadata?path=/learn`),
       fetch(`${baseUrl}/api/seo/metadata?path=/courses`),
@@ -383,8 +395,13 @@ describe('Express 4 async safety and API endpoint regression checks', () => {
     assert.match(sitemapXml, /<changefreq>daily<\/changefreq>/);
     assert.match(sitemapXml, /<image:loc>/);
 
+    assert.equal(xslRes.status, 200);
+    const xslBody = await xslRes.text();
+    assert.match(xslBody, /<xsl:stylesheet/);
+
     assert.equal(robotsRes.status, 200);
     const robotsTxt = await robotsRes.text();
+    assert.match(robotsTxt, /Allow: \/api\/public\/image-proxy/);
     assert.match(robotsTxt, /Sitemap: https?:\/\/.*\/sitemap\.xml/);
 
     assert.equal(metaRes.status, 200);
@@ -525,7 +542,7 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
     assert.deepEqual(unwindPaths, ['$_user', '$_course']);
   });
 
-  test('courseWriteSchema and partial patch validate ratingsEnabled with default true', () => {
+  test('coursePatchSchema preserves omitted fields (like published) when toggling ratingsEnabled', () => {
     const createParsed = courseWriteSchema.parse({
       title: 'Production AI Architecture',
       shortDescription: 'Learn to architect and deploy scalable enterprise systems.',
@@ -533,15 +550,38 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
       currency: 'GHS',
     });
     assert.equal(createParsed.ratingsEnabled, true);
+    assert.equal(createParsed.published, false);
 
-    const disablePatch = courseWriteSchema.partial().safeParse({ ratingsEnabled: false });
+    const disablePatch = coursePatchSchema.safeParse({ ratingsEnabled: false });
     assert.equal(disablePatch.success, true);
     if (disablePatch.success) {
-      assert.equal(disablePatch.data.ratingsEnabled, false);
+      assert.deepEqual(disablePatch.data, { ratingsEnabled: false });
+      assert.equal('published' in disablePatch.data, false);
+      assert.equal('fullDescription' in disablePatch.data, false);
+      assert.equal('coverImage' in disablePatch.data, false);
+      assert.equal('objectives' in disablePatch.data, false);
+      assert.equal('outcomes' in disablePatch.data, false);
     }
 
-    const invalidPatch = courseWriteSchema.partial().safeParse({ ratingsEnabled: 'off' });
+    const publishPatch = coursePatchSchema.safeParse({ published: true });
+    assert.equal(publishPatch.success, true);
+    if (publishPatch.success) {
+      assert.deepEqual(publishPatch.data, { published: true });
+      assert.equal('ratingsEnabled' in publishPatch.data, false);
+    }
+
+    const invalidPatch = coursePatchSchema.safeParse({ ratingsEnabled: 'off' });
     assert.equal(invalidPatch.success, false);
+
+    // Ensure all other admin patch schemas omit defaulted fields on single-field updates
+    assert.deepEqual(modulePatchSchema.parse({ title: 'Week 2' }), { title: 'Week 2' });
+    assert.deepEqual(lessonPatchSchema.parse({ published: false }), { published: false });
+    assert.deepEqual(productPatchSchema.parse({ published: false }), { published: false });
+    assert.deepEqual(servicePatchSchema.parse({ published: false }), { published: false });
+    assert.deepEqual(articlePatchSchema.parse({ status: 'published' }), { status: 'published' });
+    assert.deepEqual(workShowcasePatchSchema.parse({ featured: false }), { featured: false });
+    assert.deepEqual(testimonialPatchSchema.parse({ published: false }), { published: false });
+    assert.deepEqual(couponPatchSchema.parse({ active: false }), { active: false });
   });
 
   test('buildCourseJsonLd omits aggregateRating and review when ratingsEnabled is false', () => {

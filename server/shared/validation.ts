@@ -602,6 +602,51 @@ export const paymentRefundSchema = z.object({
     .optional(),
 });
 
+function stripSchemaDefaults<T extends z.ZodTypeAny>(schema: T): z.ZodTypeAny {
+  const anySchema = schema as unknown as {
+    def?: { type?: string; innerType?: z.ZodTypeAny };
+    _zod?: { def?: { type?: string; innerType?: z.ZodTypeAny } };
+    unwrap?: () => z.ZodTypeAny;
+  };
+  const def = anySchema.def ?? anySchema._zod?.def;
+  if (def?.type === 'default') {
+    const inner = def.innerType ?? anySchema.unwrap?.();
+    return inner ? stripSchemaDefaults(inner) : schema;
+  }
+  if (def?.type === 'optional') {
+    const inner = def.innerType ?? anySchema.unwrap?.();
+    return inner ? stripSchemaDefaults(inner).optional() : schema;
+  }
+  return schema;
+}
+
+export function createPatchSchema<T extends z.ZodRawShape>(
+  schema: z.ZodObject<T>
+): z.ZodObject<{ [K in keyof T]: z.ZodOptional<T[K]> }> {
+  const patchShape: Record<string, z.ZodTypeAny> = {};
+  for (const [key, fieldSchema] of Object.entries(schema.shape)) {
+    const stripped = stripSchemaDefaults(fieldSchema as z.ZodTypeAny);
+    const def = (
+      stripped as unknown as {
+        def?: { type?: string };
+        _zod?: { def?: { type?: string } };
+      }
+    ).def ?? (stripped as unknown as { _zod?: { def?: { type?: string } } })._zod?.def;
+    patchShape[key] = def?.type === 'optional' ? stripped : stripped.optional();
+  }
+  return z.object(patchShape) as unknown as z.ZodObject<{ [K in keyof T]: z.ZodOptional<T[K]> }>;
+}
+
+export const coursePatchSchema = createPatchSchema(courseWriteSchema);
+export const modulePatchSchema = createPatchSchema(moduleWriteSchema);
+export const lessonPatchSchema = createPatchSchema(lessonWriteSchema);
+export const productPatchSchema = createPatchSchema(productWriteSchema);
+export const servicePatchSchema = createPatchSchema(serviceWriteSchema);
+export const articlePatchSchema = createPatchSchema(articleWriteSchema);
+export const workShowcasePatchSchema = createPatchSchema(workShowcaseWriteSchema);
+export const testimonialPatchSchema = createPatchSchema(testimonialWriteSchema);
+export const couponPatchSchema = createPatchSchema(couponWriteSchema);
+
 export function zodToFieldErrors(error: z.ZodError): Record<string, string> {
   const fieldErrors: Record<string, string> = {};
   for (const issue of error.issues) {

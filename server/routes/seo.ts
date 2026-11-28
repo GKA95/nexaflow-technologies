@@ -1494,6 +1494,7 @@ router.get('/robots.txt', async (req, res) => {
     [
       'User-agent: *',
       'Allow: /',
+      'Allow: /api/public/image-proxy',
       'Disallow: /portal-admin',
       'Disallow: /learner',
       'Disallow: /auth',
@@ -1502,6 +1503,76 @@ router.get('/robots.txt', async (req, res) => {
       `Sitemap: ${baseUrl}/sitemap.xml`,
     ].join('\n')
   );
+});
+
+router.get('/sitemap.xsl', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.type('application/xslt+xml').send(`<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="1.0"
+  xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+  exclude-result-prefixes="s image">
+  <xsl:output method="html" version="1.0" encoding="UTF-8" indent="yes" />
+  <xsl:template match="/">
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>XML Sitemap — NexaFlow Technologies</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #03051B; color: #F7F8FF; margin: 0; padding: 32px 20px; }
+          .wrap { max-width: 1080px; margin: 0 auto; }
+          h1 { font-size: 24px; margin: 0 0 8px; }
+          p { color: #AEB8D4; font-size: 14px; margin: 0 0 24px; line-height: 1.5; }
+          a { color: #00D4FF; text-decoration: none; word-break: break-all; }
+          a:hover { text-decoration: underline; }
+          .card { background: #080D2B; border: 1px solid #1A2550; border-radius: 12px; overflow: hidden; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid #1A2550; vertical-align: top; }
+          th { background: #0D143B; color: #AEB8D4; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
+          tr:last-child td { border-bottom: none; }
+          .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #AEB8D4; white-space: nowrap; }
+          @media (max-width: 720px) { .hide-sm { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div class="wrap">
+          <h1>NexaFlow Technologies — XML Sitemap</h1>
+          <p>
+            Indexed URLs (<xsl:value-of select="count(s:urlset/s:url)" /> total) for Google, Bing, and other search crawlers.
+          </p>
+          <div class="card">
+            <table>
+              <thead>
+                <tr>
+                  <th>URL</th>
+                  <th class="hide-sm">Images</th>
+                  <th class="hide-sm">Frequency</th>
+                  <th>Priority</th>
+                  <th class="hide-sm">Last Modified</th>
+                </tr>
+              </thead>
+              <tbody>
+                <xsl:for-each select="s:urlset/s:url">
+                  <tr>
+                    <td>
+                      <a href="{s:loc}"><xsl:value-of select="s:loc" /></a>
+                    </td>
+                    <td class="hide-sm mono"><xsl:value-of select="count(image:image)" /></td>
+                    <td class="hide-sm mono"><xsl:value-of select="s:changefreq" /></td>
+                    <td class="mono"><xsl:value-of select="s:priority" /></td>
+                    <td class="hide-sm mono"><xsl:value-of select="s:lastmod" /></td>
+                  </tr>
+                </xsl:for-each>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </body>
+    </html>
+  </xsl:template>
+</xsl:stylesheet>`);
 });
 
 router.get('/sitemap.xml', async (req, res) => {
@@ -1669,6 +1740,7 @@ router.get('/sitemap.xml', async (req, res) => {
   }
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${urls
   .map(

@@ -49,23 +49,32 @@ import {
   adminCreateSchema,
   adminSetupFormSchema,
   adminUpdateSchema,
+  articlePatchSchema,
   articleWriteSchema,
   bulkLessonsWriteSchema,
+  couponPatchSchema,
   couponWriteSchema,
+  coursePatchSchema,
   courseReviewUpdateSchema,
   courseWriteSchema,
   leadActivityWriteSchema,
   leadUpdateSchema,
   learnerEnrolAssignSchema,
+  lessonPatchSchema,
   lessonWriteSchema,
+  modulePatchSchema,
   moduleWriteSchema,
   paymentRefundSchema,
+  productPatchSchema,
   productWriteSchema,
   seoPageUpdateSchema,
+  servicePatchSchema,
   serviceWriteSchema,
   siteSettingsWriteSchema,
+  testimonialPatchSchema,
   testimonialWriteSchema,
   ticketStatusUpdateSchema,
+  workShowcasePatchSchema,
   workShowcaseWriteSchema,
   zodToFieldErrors,
 } from '../shared/validation.js';
@@ -90,16 +99,6 @@ import {
 import { serializePayment } from './payments.js';
 
 const router = createAsyncRouter();
-
-const coursePatchSchema = courseWriteSchema.partial();
-const modulePatchSchema = moduleWriteSchema.partial();
-const lessonPatchSchema = lessonWriteSchema.partial();
-const productPatchSchema = productWriteSchema.partial();
-const servicePatchSchema = serviceWriteSchema.partial();
-const articlePatchSchema = articleWriteSchema.partial();
-const workShowcasePatchSchema = workShowcaseWriteSchema.partial();
-const testimonialPatchSchema = testimonialWriteSchema.partial();
-const couponPatchSchema = couponWriteSchema.partial();
 
 async function logAdminActivity(
   admin: { id: string; email: string },

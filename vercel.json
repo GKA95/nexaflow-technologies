@@ -19,11 +19,15 @@
       "destination": "/api/index"
     },
     {
+      "source": "/sitemap.xsl",
+      "destination": "/api/index"
+    },
+    {
       "source": "/robots.txt",
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|fonts/|sitemap\\.xml|robots\\.txt|.*\\.).*)",
+      "source": "/((?!api/|assets/|fonts/|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
       "has": [
         {
           "type": "header",
@@ -34,7 +38,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|sitemap\\.xml|robots\\.txt|.*\\.).*)",
+      "source": "/((?!api/|assets/|fonts/|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
       "destination": "/index.html"
     }
   ],
