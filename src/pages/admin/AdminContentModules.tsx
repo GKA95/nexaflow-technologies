@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Edit2, Eye, EyeOff, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { Edit2, Eye, EyeOff, Globe, Plus, RefreshCw, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { estimateReadingTimeMinutes } from '../../../server/shared/richText';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FieldError } from '../../components/FieldError';
@@ -10,6 +10,7 @@ import { StructuredListEditor } from '../../components/admin/StructuredListEdito
 import { useApp } from '../../context/AppContext';
 import type { ArticleItem, ProductItem, ServiceItem, SupportTicketItem } from '../../types';
 import { apiFetch } from '../../utils/authSession';
+import { needsServerImageResolution, normalizeImageUrl } from '../../utils/media';
 import {
   articleWriteSchema,
   fieldBorderClass,
@@ -19,6 +20,42 @@ import {
   supportReplySchema,
   validateWithSchema,
 } from '../../utils/formValidation';
+
+function toSlugPreview(value: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function SeoLengthMeter({
+  value,
+  min,
+  max,
+  label,
+}: {
+  value: string;
+  min: number;
+  max: number;
+  label: string;
+}) {
+  const len = value.trim().length;
+  const color =
+    len === 0
+      ? 'text-[#4A5578] dark:text-[#AEB8D4]'
+      : len >= min && len <= max
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : len > max
+          ? 'text-amber-600 dark:text-amber-400'
+          : 'text-[#176BFF] dark:text-[#00D4FF]';
+
+  return (
+    <span className={`text-[11px] font-mono tabular-nums ${color}`}>
+      {label}: {len}/{max} chars{len > 0 && len >= min && len <= max ? ' (Optimal)' : ''}
+    </span>
+  );
+}
 
 export function AdminProductsModule() {
   const { showToast, refreshBootstrap } = useApp();
@@ -30,6 +67,8 @@ export function AdminProductsModule() {
   const [delTarget, setDelTarget] = useState<ProductItem | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  const [resolvingPrimaryImage, setResolvingPrimaryImage] = useState(false);
+  const [resolvingOgImage, setResolvingOgImage] = useState(false);
 
   const load = useCallback(async () => {
     const res = await apiFetch('/api/admin/products', { credentials: 'include' });
@@ -64,9 +103,89 @@ export function AdminProductsModule() {
     }
   };
 
+  const resolveProductImage = async (
+    rawValue: string,
+    target: 'primary' | 'og',
+    silent = false
+  ) => {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) return;
+
+    const applyResolved = (resolved: string) => {
+      setEditing((prev) => {
+        if (!prev) return prev;
+        if (target === 'og') return { ...prev, ogImage: resolved };
+        const rest = (prev.images || []).slice(1);
+        return { ...prev, images: [resolved, ...rest] };
+      });
+    };
+
+    const quick = normalizeImageUrl(trimmed);
+    if (quick && quick !== trimmed && !needsServerImageResolution(trimmed)) {
+      applyResolved(quick);
+      if (!silent) showToast('Imgur/external URL normalized to direct image link.', 'success');
+      return;
+    }
+    if (!needsServerImageResolution(trimmed) && silent) return;
+
+    const setBusy = target === 'og' ? setResolvingOgImage : setResolvingPrimaryImage;
+    setBusy(true);
+    try {
+      const res = await apiFetch('/api/admin/resolve-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ url: trimmed }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        resolvedUrl?: string;
+        error?: string;
+      };
+      if (res.ok && data.resolvedUrl) {
+        applyResolved(data.resolvedUrl);
+        if (!silent) showToast('Resolved direct product image URL.', 'success');
+      } else if (!silent) {
+        showToast(
+          data.error ||
+            'Could not resolve external link; proxy fallback will still attempt to load it.',
+          'info'
+        );
+      }
+    } catch {
+      if (!silent) showToast('Could not reach image resolver right now.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePublish = async (p: ProductItem) => {
+    if (!p._id) return;
+    const nextPublished = !p.published;
+    const res = await apiFetch(`/api/admin/products/${p._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ published: nextPublished }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      showToast(d.error || 'Could not update product publish status.', 'error');
+      return;
+    }
+    showToast(
+      nextPublished ? `"${p.name}" published.` : `"${p.name}" unpublished.`,
+      'success'
+    );
+    await load();
+    refreshBootstrap();
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || saving) return;
+    const cleanedImages = (editing.images || [])
+      .map((s) => normalizeImageUrl(s.trim()))
+      .filter(Boolean);
     const candidate = {
       name: editing.name || '',
       slug: editing.slug || '',
@@ -75,11 +194,17 @@ export function AdminProductsModule() {
       fullDescription: editing.fullDescription || '',
       features: (editing.features || []).map((s) => s.trim()).filter(Boolean),
       benefits: (editing.benefits || []).map((s) => s.trim()).filter(Boolean),
-      images: editing.images || [],
-      demoLink: editing.demoLink || '',
+      images: cleanedImages,
+      demoLink: (editing.demoLink || '').trim(),
       pricingStatus: editing.pricingStatus || 'Contact for Pricing',
       published: Boolean(editing.published),
       order: Number(editing.order ?? 0),
+      seoTitle: (editing.seoTitle || '').trim(),
+      seoDescription: (editing.seoDescription || '').trim(),
+      canonicalUrl: (editing.canonicalUrl || '').trim(),
+      ogImage: normalizeImageUrl((editing.ogImage || '').trim()),
+      noIndex: Boolean(editing.noIndex),
+      focusKeyword: (editing.focusKeyword || '').trim(),
     };
     const check = validateWithSchema(productWriteSchema, candidate);
     if (!check.ok) {
@@ -102,12 +227,12 @@ export function AdminProductsModule() {
       );
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
-        showToast('Product saved.', 'success');
+        showToast(isNew ? 'Product created.' : 'Product updated.', 'success');
         setEditing(null);
         setDirty(false);
         setPreviewMode(false);
         setErrors({});
-        load();
+        await load();
         refreshBootstrap();
       } else {
         if (d.fieldErrors) setErrors(d.fieldErrors);
@@ -118,13 +243,28 @@ export function AdminProductsModule() {
     }
   };
 
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://nexaflowtech.com';
+  const primaryImage = editing?.images?.[0] || '';
+  const extraImages = (editing?.images || []).slice(1);
+  const slugPreview = toSlugPreview(editing?.slug || editing?.name || '') || 'product-slug';
+  const snippetTitle =
+    (editing?.seoTitle || '').trim() ||
+    `${(editing?.name || '').trim() || 'Product Name'} | NexaFlow Technologies`;
+  const snippetDesc =
+    (editing?.seoDescription || '').trim() ||
+    (editing?.shortDescription || '').trim() ||
+    'Summarize how this product helps customers and invite them to book a demo or enquire.';
+  const snippetUrl =
+    (editing?.canonicalUrl || '').trim() || `${origin}/products/${slugPreview}`;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Product Management</h1>
           <p className="text-sm text-[#4A5578] dark:text-[#AEB8D4]">
-            Manage GridMind AI and additional software products.
+            Manage software products, media, features, and SEO metadata so customers can discover and enquire about your products.
           </p>
         </div>
         <button
@@ -143,9 +283,15 @@ export function AdminProductsModule() {
               pricingStatus: 'Contact for Pricing',
               published: true,
               order: products.length + 1,
+              seoTitle: '',
+              seoDescription: '',
+              canonicalUrl: '',
+              ogImage: '',
+              noIndex: false,
+              focusKeyword: '',
             })
           }
-          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#176BFF] px-4 py-2 text-xs font-semibold text-white"
+          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#176BFF] hover:bg-[#0F56D6] px-4 py-2 text-xs font-semibold text-white"
         >
           <Plus className="w-4 h-4" />
           New Product
@@ -156,11 +302,11 @@ export function AdminProductsModule() {
         <form
           onSubmit={save}
           noValidate
-          className="rounded-xl border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] p-6 space-y-4"
+          className="rounded-xl border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-bold">
-              {editing._id ? `Edit Product: ${editing.name}` : 'Create Product'}
+            <h2 className="text-lg font-bold">
+              {editing._id ? `Edit Product: ${editing.name}` : 'Create New Product'}
             </h2>
             <button
               type="button"
@@ -173,8 +319,18 @@ export function AdminProductsModule() {
 
           {previewMode ? (
             <div className="rounded-xl border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] p-6 space-y-4">
+              {primaryImage.trim() && (
+                <div className="w-full max-w-md aspect-video rounded-lg overflow-hidden border border-[#DCE3F2] dark:border-[#1A2550] bg-[#080D2B]">
+                  <MediaImage
+                    src={primaryImage}
+                    alt={editing.name || 'Product preview'}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
               <p className="text-xs font-mono text-[#176BFF] dark:text-[#00D4FF]">
-                {editing.category || 'Product'} · {editing.pricingStatus || 'Contact for Pricing'}
+                {editing.category || 'Product'} · {editing.pricingStatus || 'Contact for Pricing'} ·{' '}
+                {editing.published ? 'Published' : 'Draft'}
               </p>
               <h3 className="text-2xl font-bold">{editing.name || 'Untitled Product'}</h3>
               {editing.shortDescription && (
@@ -186,16 +342,18 @@ export function AdminProductsModule() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
+                  <label className="block text-xs font-medium mb-1">Product Name *</label>
                   <input
-                    placeholder="Product Name *"
+                    type="text"
                     value={editing.name || ''}
                     onChange={(e) => {
                       setEditing({ ...editing, name: e.target.value });
                       setDirty(true);
                       setErrors((p) => ({ ...p, name: '' }));
                     }}
+                    placeholder="e.g. GridMind AI Workflow Suite"
                     aria-invalid={Boolean(errors.name)}
                     className={fieldBorderClass(
                       'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
@@ -205,14 +363,41 @@ export function AdminProductsModule() {
                   <FieldError message={errors.name} />
                 </div>
                 <div>
+                  <label className="block text-xs font-medium mb-1">Slug (auto if blank)</label>
                   <input
-                    placeholder="Category"
+                    type="text"
+                    value={editing.slug || ''}
+                    onChange={(e) => {
+                      setEditing({ ...editing, slug: e.target.value });
+                      setDirty(true);
+                      setErrors((p) => ({ ...p, slug: '' }));
+                    }}
+                    placeholder={slugPreview}
+                    aria-invalid={Boolean(errors.slug)}
+                    className={fieldBorderClass(
+                      'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
+                      errors.slug
+                    )}
+                  />
+                  <p className="mt-1 text-[11px] font-mono text-[#4A5578] dark:text-[#AEB8D4]">
+                    Public URL: /products/{slugPreview}
+                  </p>
+                  <FieldError message={errors.slug} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Category *</label>
+                  <input
+                    type="text"
                     value={editing.category || ''}
                     onChange={(e) => {
                       setEditing({ ...editing, category: e.target.value });
                       setDirty(true);
                       setErrors((p) => ({ ...p, category: '' }));
                     }}
+                    placeholder="AI Software, Business Automation, Analytics..."
                     aria-invalid={Boolean(errors.category)}
                     className={fieldBorderClass(
                       'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
@@ -222,14 +407,18 @@ export function AdminProductsModule() {
                   <FieldError message={errors.category} />
                 </div>
                 <div>
+                  <label className="block text-xs font-medium mb-1">
+                    Pricing / Availability Status
+                  </label>
                   <input
-                    placeholder="Pricing / Availability Status"
+                    type="text"
                     value={editing.pricingStatus || ''}
                     onChange={(e) => {
                       setEditing({ ...editing, pricingStatus: e.target.value });
                       setDirty(true);
                       setErrors((p) => ({ ...p, pricingStatus: '' }));
                     }}
+                    placeholder="e.g. From GHS 500/mo · Contact for Pricing"
                     aria-invalid={Boolean(errors.pricingStatus)}
                     className={fieldBorderClass(
                       'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
@@ -238,53 +427,149 @@ export function AdminProductsModule() {
                   />
                   <FieldError message={errors.pricingStatus} />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={editing.order ?? 0}
+                    onChange={(e) => {
+                      setEditing({ ...editing, order: Number(e.target.value) });
+                      setDirty(true);
+                      setErrors((p) => ({ ...p, order: '' }));
+                    }}
+                    aria-invalid={Boolean(errors.order)}
+                    className={fieldBorderClass(
+                      'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
+                      errors.order
+                    )}
+                  />
+                  <FieldError message={errors.order} />
+                </div>
               </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
+                  <label className="block text-xs font-medium mb-1">
+                    Primary Product Image URL
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={primaryImage}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const rest = (editing.images || []).slice(1);
+                        const nextImages = val ? [val, ...rest] : rest;
+                        setEditing({ ...editing, images: nextImages });
+                        setDirty(true);
+                        setErrors((p) => ({ ...p, 'images.0': '', images: '' }));
+                      }}
+                      onBlur={(e) => {
+                        void resolveProductImage(e.target.value, 'primary', true);
+                      }}
+                      placeholder="https://i.imgur.com/... or https://imgur.com/... or /assets/images/..."
+                      aria-invalid={Boolean(errors['images.0'] || errors.images)}
+                      className={fieldBorderClass(
+                        'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
+                        errors['images.0'] || errors.images
+                      )}
+                    />
+                    {primaryImage.trim() && (
+                      <button
+                        type="button"
+                        disabled={resolvingPrimaryImage}
+                        onClick={() => void resolveProductImage(primaryImage, 'primary', false)}
+                        title="Resolve Imgur / external link"
+                        className="shrink-0 rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] px-2.5 py-2 text-xs font-medium hover:border-[#00D4FF] disabled:opacity-60 inline-flex items-center gap-1"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${resolvingPrimaryImage ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#4A5578] dark:text-[#AEB8D4]">
+                    Imgur links (direct, page, or album), Google Drive links, and local paths are normalized automatically.
+                  </p>
+                  <FieldError message={errors['images.0'] || errors.images} />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium mb-1">
+                    Demo / Live Product URL (optional)
+                  </label>
                   <input
-                    placeholder="Demo URL (optional)"
+                    type="text"
                     value={editing.demoLink || ''}
                     onChange={(e) => {
                       setEditing({ ...editing, demoLink: e.target.value });
                       setDirty(true);
                       setErrors((p) => ({ ...p, demoLink: '' }));
                     }}
+                    placeholder="https://demo.yourdomain.com or /contact"
                     aria-invalid={Boolean(errors.demoLink)}
                     className={fieldBorderClass(
                       'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
                       errors.demoLink
                     )}
                   />
+                  <p className="mt-1 text-[11px] text-[#4A5578] dark:text-[#AEB8D4]">
+                    Displays an &ldquo;Open Demo&rdquo; button next to the customer enquiry CTA on the product page.
+                  </p>
                   <FieldError message={errors.demoLink} />
                 </div>
-                <div>
-                  <input
-                    placeholder="Image URL"
-                    value={editing.images?.[0] || ''}
-                    onChange={(e) => {
-                      setEditing({ ...editing, images: e.target.value ? [e.target.value] : [] });
-                      setDirty(true);
-                      setErrors((p) => ({ ...p, 'images.0': '', images: '' }));
-                    }}
-                    aria-invalid={Boolean(errors['images.0'] || errors.images)}
-                    className={fieldBorderClass(
-                      'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
-                      errors['images.0'] || errors.images
-                    )}
-                  />
-                  <FieldError message={errors['images.0'] || errors.images} />
-                </div>
               </div>
+
+              {primaryImage.trim() && (
+                <div className="rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] p-3 flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="w-full sm:w-44 aspect-video rounded-lg overflow-hidden border border-[#DCE3F2] dark:border-[#1A2550] bg-[#080D2B] shrink-0">
+                    <MediaImage
+                      src={primaryImage}
+                      alt={editing.name || 'Product image preview'}
+                      fallbackLabel="Preview unavailable"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 text-xs space-y-1">
+                    <p className="font-semibold text-[#070B24] dark:text-[#F7F8FF]">
+                      Live Product Image Preview
+                    </p>
+                    <p className="font-mono text-[11px] text-[#4A5578] dark:text-[#AEB8D4] break-all">
+                      {normalizeImageUrl(primaryImage)}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <StructuredListEditor
+                label="Additional Gallery Image URLs (optional)"
+                items={extraImages}
+                onChange={(nextExtra) => {
+                  const cleanExtra = nextExtra.map((u) => normalizeImageUrl(u.trim())).filter(Boolean);
+                  const nextImages = primaryImage.trim()
+                    ? [primaryImage.trim(), ...cleanExtra]
+                    : cleanExtra;
+                  setEditing({ ...editing, images: nextImages });
+                  setDirty(true);
+                  setErrors((p) => ({ ...p, images: '' }));
+                }}
+                placeholder="Paste additional product screenshot URL (Imgur, Google Drive, /assets/...)"
+                emptyHint="No extra gallery screenshots added."
+              />
+
               <div>
+                <label className="block text-xs font-medium mb-1">Short Summary *</label>
                 <textarea
                   rows={2}
-                  placeholder="Short Description *"
                   value={editing.shortDescription || ''}
                   onChange={(e) => {
                     setEditing({ ...editing, shortDescription: e.target.value });
                     setDirty(true);
                     setErrors((p) => ({ ...p, shortDescription: '' }));
                   }}
+                  placeholder="Concise summary shown on product catalogue cards, hero banner, and default search description"
                   aria-invalid={Boolean(errors.shortDescription)}
                   className={fieldBorderClass(
                     'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
@@ -295,16 +580,16 @@ export function AdminProductsModule() {
               </div>
 
               <LazyRichTextEditor
-                label="Full Product Description"
+                label="Full Product Overview (Detailed Description for Prospects)"
                 compact
-                minHeightClass="min-h-[200px]"
+                minHeightClass="min-h-[220px]"
                 value={editing.fullDescription || ''}
                 onChange={(html) => {
                   setEditing((prev) => (prev ? { ...prev, fullDescription: html } : prev));
                   setDirty(true);
                   setErrors((p) => ({ ...p, fullDescription: '' }));
                 }}
-                placeholder="Write a comprehensive product overview with headings, bullet points, links, and formatting..."
+                placeholder="Write a comprehensive product overview explaining who it is for, problems solved, integrations, deployment options, and why customers choose it..."
                 error={errors.fullDescription}
                 saveStatus={saving ? 'saving' : dirty ? 'dirty' : 'idle'}
               />
@@ -332,32 +617,224 @@ export function AdminProductsModule() {
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={Boolean(editing.published)}
-                  onChange={(e) => {
-                    setEditing({ ...editing, published: e.target.checked });
-                    setDirty(true);
-                  }}
-                />
-                Published
-              </label>
+              {/* Search Engine Optimization (SEO) & Customer Discovery */}
+              <div className="rounded-xl border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC]/60 dark:bg-[#03051B]/60 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE3F2] dark:border-[#1A2550] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-[#176BFF] dark:text-[#00D4FF]" />
+                    <h3 className="text-sm font-bold">
+                      Search Engine Optimization (SEO) &amp; Customer Discovery
+                    </h3>
+                  </div>
+                  <span className="text-[11px] text-[#4A5578] dark:text-[#AEB8D4]">
+                    Populates Google Search snippets, WhatsApp/LinkedIn share cards, and Schema.org structured data
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-medium">SEO Title (Search Result Headline)</label>
+                      <SeoLengthMeter
+                        value={editing.seoTitle || ''}
+                        min={30}
+                        max={60}
+                        label="Title"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={editing.seoTitle || ''}
+                      onChange={(e) => {
+                        setEditing({ ...editing, seoTitle: e.target.value });
+                        setDirty(true);
+                        setErrors((p) => ({ ...p, seoTitle: '' }));
+                      }}
+                      placeholder={`${(editing.name || '').trim() || 'Product Name'} | NexaFlow Technologies`}
+                      aria-invalid={Boolean(errors.seoTitle)}
+                      className={fieldBorderClass(
+                        'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',
+                        errors.seoTitle
+                      )}
+                    />
+                    <FieldError message={errors.seoTitle} />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Focus Keyword(s) (Target Customer Searches)
+                    </label>
+                    <input
+                      type="text"
+                      value={editing.focusKeyword || ''}
+                      onChange={(e) => {
+                        setEditing({ ...editing, focusKeyword: e.target.value });
+                        setDirty(true);
+                        setErrors((p) => ({ ...p, focusKeyword: '' }));
+                      }}
+                      placeholder="e.g. AI workflow automation software, business analytics Ghana"
+                      aria-invalid={Boolean(errors.focusKeyword)}
+                      className={fieldBorderClass(
+                        'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',
+                        errors.focusKeyword
+                      )}
+                    />
+                    <FieldError message={errors.focusKeyword} />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-xs font-medium">
+                      SEO Meta Description (Compelling pitch for searchers)
+                    </label>
+                    <SeoLengthMeter
+                      value={editing.seoDescription || ''}
+                      min={120}
+                      max={160}
+                      label="Desc"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={editing.seoDescription || ''}
+                    onChange={(e) => {
+                      setEditing({ ...editing, seoDescription: e.target.value });
+                      setDirty(true);
+                      setErrors((p) => ({ ...p, seoDescription: '' }));
+                    }}
+                    placeholder="Describe who this product helps, the core outcome it delivers, and invite customers to request a demo or pricing..."
+                    aria-invalid={Boolean(errors.seoDescription)}
+                    className={fieldBorderClass(
+                      'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',
+                      errors.seoDescription
+                    )}
+                  />
+                  <FieldError message={errors.seoDescription} />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Social Share / OpenGraph Image URL (optional override)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={editing.ogImage || ''}
+                        onChange={(e) => {
+                          setEditing({ ...editing, ogImage: e.target.value });
+                          setDirty(true);
+                          setErrors((p) => ({ ...p, ogImage: '' }));
+                        }}
+                        onBlur={(e) => {
+                          void resolveProductImage(e.target.value, 'og', true);
+                        }}
+                        placeholder="Defaults to Primary Product Image if blank"
+                        aria-invalid={Boolean(errors.ogImage)}
+                        className={fieldBorderClass(
+                          'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',
+                          errors.ogImage
+                        )}
+                      />
+                      {editing.ogImage?.trim() && (
+                        <button
+                          type="button"
+                          disabled={resolvingOgImage}
+                          onClick={() => void resolveProductImage(editing.ogImage || '', 'og', false)}
+                          title="Resolve Imgur / external OG image link"
+                          className="shrink-0 rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-2.5 py-2 text-xs font-medium hover:border-[#00D4FF] disabled:opacity-60 inline-flex items-center gap-1"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${resolvingOgImage ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                    <FieldError message={errors.ogImage} />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Canonical URL Override (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={editing.canonicalUrl || ''}
+                      onChange={(e) => {
+                        setEditing({ ...editing, canonicalUrl: e.target.value });
+                        setDirty(true);
+                        setErrors((p) => ({ ...p, canonicalUrl: '' }));
+                      }}
+                      placeholder={`${origin}/products/${slugPreview}`}
+                      aria-invalid={Boolean(errors.canonicalUrl)}
+                      className={fieldBorderClass(
+                        'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm font-mono',
+                        errors.canonicalUrl
+                      )}
+                    />
+                    <FieldError message={errors.canonicalUrl} />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editing.noIndex)}
+                    onChange={(e) => {
+                      setEditing({ ...editing, noIndex: e.target.checked });
+                      setDirty(true);
+                    }}
+                  />
+                  <span>
+                    Hide from search engines (<code>noindex</code> — leave unchecked so customers can find this product on Google)
+                  </span>
+                </label>
+
+                <div className="rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] p-4 space-y-1">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-[#4A5578] dark:text-[#AEB8D4]">
+                    Google Search Result Preview
+                  </p>
+                  <p className="text-xs font-mono text-emerald-700 dark:text-emerald-400 truncate">
+                    {snippetUrl}
+                  </p>
+                  <p className="text-base font-semibold text-[#1A0DAB] dark:text-[#8AB4F8] leading-snug">
+                    {snippetTitle}
+                  </p>
+                  <p className="text-xs text-[#4A5578] dark:text-[#AEB8D4] line-clamp-2">
+                    {snippetDesc}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-6">
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editing.published)}
+                    onChange={(e) => {
+                      setEditing({ ...editing, published: e.target.checked });
+                      setDirty(true);
+                    }}
+                  />
+                  Publish Product Publicly
+                </label>
+              </div>
             </>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-3">
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#176BFF] hover:bg-[#0F56D6] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
+              className="min-h-[44px] rounded-lg bg-[#176BFF] hover:bg-[#0F56D6] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
             >
-              {saving ? 'Saving...' : 'Save Product'}
+              {saving ? 'Saving Product...' : 'Save Product'}
             </button>
             <button
               type="button"
               onClick={() => requestOpenProduct(null)}
-              className="rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] px-4 py-2 text-xs"
+              className="min-h-[44px] rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] px-4 py-2 text-xs font-medium"
             >
               Cancel
             </button>
@@ -373,11 +850,27 @@ export function AdminProductsModule() {
           >
             <div>
               <p className="text-xs font-mono text-[#4A5578] dark:text-[#AEB8D4]">
-                {p.published ? 'Published' : 'Unpublished'} · {p.category} · {p.pricingStatus}
+                {p.published ? 'Published' : 'Draft'} · {p.category} · {p.pricingStatus}
+                {p.focusKeyword ? ` · SEO: ${p.focusKeyword}` : ''}
               </p>
               <h2 className="font-bold text-lg">{p.name}</h2>
+              <p className="text-xs font-mono text-[#4A5578] dark:text-[#AEB8D4]">
+                /products/{p.slug}
+              </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void togglePublish(p)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] hover:border-[#176BFF] px-3 py-1.5 text-xs"
+              >
+                {p.published ? (
+                  <EyeOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5" />
+                )}
+                {p.published ? 'Unpublish' : 'Publish'}
+              </button>
               <button
                 type="button"
                 onClick={() => requestOpenProduct(p)}
@@ -403,9 +896,12 @@ export function AdminProductsModule() {
         message={`Delete "${delTarget?.name}"?`}
         onConfirm={async () => {
           if (delTarget?._id) {
-            await apiFetch(`/api/admin/products/${delTarget._id}`, { method: 'DELETE', credentials: 'include' });
+            await apiFetch(`/api/admin/products/${delTarget._id}`, {
+              method: 'DELETE',
+              credentials: 'include',
+            });
             setDelTarget(null);
-            load();
+            await load();
             refreshBootstrap();
           }
         }}

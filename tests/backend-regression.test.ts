@@ -25,6 +25,7 @@ import {
   Lesson,
   PasswordResetToken,
   Payment,
+  Product,
   SupportTicket,
   User,
 } from '../server/models.js';
@@ -50,6 +51,7 @@ import {
   lessonPatchSchema,
   modulePatchSchema,
   productPatchSchema,
+  productWriteSchema,
   servicePatchSchema,
   testimonialPatchSchema,
   workShowcasePatchSchema,
@@ -694,6 +696,162 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
     });
     assert.equal('aggregateRating' in disabledJsonLd, false);
     assert.equal('review' in disabledJsonLd, false);
+  });
+
+  test('productWriteSchema, productPatchSchema, and PATCH /products/:id support SEO fields without side effects', async () => {
+    const created = productWriteSchema.parse({
+      name: 'GridMind AI Platform',
+      shortDescription: 'Automated business analytics and intelligent workflow orchestration.',
+      seoTitle: 'GridMind AI | Workflow Automation Platform',
+      seoDescription: 'Automate enterprise operations with GridMind AI. Request a live demo today.',
+      focusKeyword: 'AI workflow automation Ghana',
+      ogImage: 'https://i.imgur.com/abc1234.jpg',
+      canonicalUrl: '/products/gridmind-ai',
+      noIndex: false,
+    });
+    assert.equal(created.seoTitle, 'GridMind AI | Workflow Automation Platform');
+    assert.equal(created.focusKeyword, 'AI workflow automation Ghana');
+    assert.equal(created.noIndex, false);
+
+    const seoOnlyPatch = productPatchSchema.safeParse({
+      seoTitle: 'GridMind AI Enterprise Suite',
+      focusKeyword: 'enterprise AI analytics',
+    });
+    assert.equal(seoOnlyPatch.success, true);
+    if (seoOnlyPatch.success) {
+      assert.deepEqual(seoOnlyPatch.data, {
+        seoTitle: 'GridMind AI Enterprise Suite',
+        focusKeyword: 'enterprise AI analytics',
+      });
+      assert.equal('published' in seoOnlyPatch.data, false);
+    }
+
+    const postLayer = (
+      adminRouter as unknown as {
+        stack: Array<{
+          route?: {
+            path?: string;
+            methods?: Record<string, boolean>;
+            stack?: Array<{ handle: (req: Request, res: Response, next: (err?: unknown) => void) => unknown }>;
+          };
+        }>;
+      }
+    ).stack.find((l) => l.route?.path === '/products' && l.route?.methods?.post);
+    assert.ok(postLayer?.route?.stack?.[0]?.handle, 'POST /products handler should exist');
+    const postHandler = postLayer.route.stack[0].handle;
+
+    const patchLayer = (
+      adminRouter as unknown as {
+        stack: Array<{
+          route?: {
+            path?: string;
+            methods?: Record<string, boolean>;
+            stack?: Array<{ handle: (req: Request, res: Response, next: (err?: unknown) => void) => unknown }>;
+          };
+        }>;
+      }
+    ).stack.find((l) => l.route?.path === '/products/:id' && l.route?.methods?.patch);
+    assert.ok(patchLayer?.route?.stack?.[0]?.handle, 'PATCH /products/:id handler should exist');
+    const handler = patchLayer.route.stack[0].handle;
+
+    const productId = new mongoose.Types.ObjectId().toString();
+    const recordedCreates: Array<Record<string, unknown>> = [];
+    const recordedUpdates: Array<Record<string, unknown>> = [];
+    const origFindOne = Product.findOne;
+    const origCreate = Product.create;
+    const origFindByIdAndUpdate = Product.findByIdAndUpdate;
+    const origActivityCreate = AdminActivity.create;
+    (Product as unknown as Record<string, unknown>).findOne = () => ({
+      lean: async () => null,
+    });
+    (Product as unknown as Record<string, unknown>).create = async (doc: Record<string, unknown>) => {
+      recordedCreates.push(doc);
+      return { _id: productId, ...doc };
+    };
+    (Product as unknown as Record<string, unknown>).findByIdAndUpdate = async (
+      _id: string,
+      updateDoc: { $set: Record<string, unknown> }
+    ) => {
+      recordedUpdates.push(updateDoc.$set);
+      return { _id: productId, name: 'GridMind AI', published: true, ...updateDoc.$set };
+    };
+    (AdminActivity as unknown as Record<string, unknown>).create = async () => ({});
+
+    const invokeRoute = (
+      routeHandler: (req: Request, res: Response, next: (err?: unknown) => void) => unknown,
+      body: Record<string, unknown>,
+      params: Record<string, string> = {}
+    ) =>
+      new Promise<{ statusCode: number; payload: Record<string, unknown> }>((resolve, reject) => {
+        let statusCode = 200;
+        const req = {
+          params,
+          body,
+          user: { id: new mongoose.Types.ObjectId().toString(), email: 'admin@nexaflow.test' },
+        } as unknown as Request;
+        const res = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(data: Record<string, unknown>) {
+            resolve({ statusCode, payload: data });
+            return this;
+          },
+        } as unknown as Response;
+        routeHandler(req, res, (err) => {
+          if (err) reject(err);
+        });
+      });
+
+    try {
+      const createdRes = await invokeRoute(postHandler, {
+        name: 'GridMind AI Platform',
+        shortDescription: 'Automated business analytics and intelligent workflow orchestration.',
+        seoTitle: 'GridMind AI | Workflow Automation Platform',
+        seoDescription: 'Automate enterprise operations with GridMind AI. Request a live demo today.',
+        canonicalUrl: '/products/gridmind-ai',
+        ogImage: 'https://imgur.com/xYz9876',
+        noIndex: false,
+        focusKeyword: 'AI workflow automation',
+      });
+      assert.equal(createdRes.statusCode, 201);
+      assert.equal(recordedCreates[0].seoTitle, 'GridMind AI | Workflow Automation Platform');
+      assert.equal(
+        recordedCreates[0].seoDescription,
+        'Automate enterprise operations with GridMind AI. Request a live demo today.'
+      );
+      assert.equal(recordedCreates[0].canonicalUrl, '/products/gridmind-ai');
+      assert.equal(recordedCreates[0].ogImage, 'https://i.imgur.com/xYz9876.jpg');
+      assert.equal(recordedCreates[0].noIndex, false);
+      assert.equal(recordedCreates[0].focusKeyword, 'AI workflow automation');
+
+      const r1 = await invokeRoute(
+        handler,
+        {
+          seoTitle: 'GridMind AI | NexaFlow',
+          seoDescription: 'Updated product search summary.',
+          canonicalUrl: 'https://nexaflowtech.com/products/gridmind-ai',
+          focusKeyword: 'AI automation',
+          ogImage: 'https://imgur.com/xYz9876',
+          noIndex: false,
+        },
+        { id: productId }
+      );
+      assert.equal(r1.statusCode, 200);
+      assert.equal(recordedUpdates[0].seoTitle, 'GridMind AI | NexaFlow');
+      assert.equal(recordedUpdates[0].seoDescription, 'Updated product search summary.');
+      assert.equal(recordedUpdates[0].canonicalUrl, 'https://nexaflowtech.com/products/gridmind-ai');
+      assert.equal(recordedUpdates[0].ogImage, 'https://i.imgur.com/xYz9876.jpg');
+      assert.equal(recordedUpdates[0].noIndex, false);
+      assert.equal(recordedUpdates[0].focusKeyword, 'AI automation');
+      assert.equal('published' in recordedUpdates[0], false);
+    } finally {
+      (Product as unknown as Record<string, unknown>).findOne = origFindOne;
+      (Product as unknown as Record<string, unknown>).create = origCreate;
+      (Product as unknown as Record<string, unknown>).findByIdAndUpdate = origFindByIdAndUpdate;
+      (AdminActivity as unknown as Record<string, unknown>).create = origActivityCreate;
+    }
   });
 });
 

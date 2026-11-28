@@ -86,6 +86,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         '@type': 'Organization',
         name: 'NexaFlow Technologies',
       },
+      ...(product.features?.length > 0 ? { featureList: product.features } : {}),
     },
     {
       '@context': 'https://schema.org',
@@ -212,6 +213,28 @@ export function ProductDetailPage({ slug }: { slug: string }) {
                     </li>
                   ))}
                 </ul>
+              </Reveal>
+            )}
+
+            {product.images?.length > 1 && (
+              <Reveal delay={0.1}>
+                <h2 className="text-xl font-bold text-[#070B24] dark:text-[#F7F8FF]">
+                  Product Gallery
+                </h2>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {product.images.slice(1).map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      className="aspect-video rounded-xl overflow-hidden border border-[#DCE3F2] dark:border-[#1A2550] bg-[#080D2B]"
+                    >
+                      <MediaImage
+                        src={imgUrl}
+                        alt={`${product.name} preview ${idx + 2}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
               </Reveal>
             )}
           </div>

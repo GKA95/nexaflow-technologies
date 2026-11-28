@@ -363,6 +363,12 @@ export const productWriteSchema = z.object({
   pricingStatus: z.string().trim().max(120).optional().default('Contact for Pricing'),
   published: z.boolean().optional().default(true),
   order: z.number().int().min(0).max(9999).optional().default(0),
+  seoTitle: z.string().trim().max(180).optional().default(''),
+  seoDescription: z.string().trim().max(400).optional().default(''),
+  canonicalUrl: safeUrlOrPathSchema.optional().default(''),
+  ogImage: safeUrlOrPathSchema.optional().default(''),
+  noIndex: z.boolean().optional().default(false),
+  focusKeyword: z.string().trim().max(120).optional().default(''),
 });
 
 export const serviceWriteSchema = z.object({

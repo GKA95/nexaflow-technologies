@@ -1379,6 +1379,7 @@ router.post('/products', async (req, res) => {
     ...(Array.isArray(raw.images)
       ? { images: raw.images.map((img: unknown) => (typeof img === 'string' ? normalizeImageUrl(img) : img)) }
       : {}),
+    ...(typeof raw.ogImage === 'string' ? { ogImage: normalizeImageUrl(raw.ogImage) } : {}),
     order: Number(raw.order ?? 0),
   });
   if (!parsed.success) {
@@ -1391,12 +1392,14 @@ router.post('/products', async (req, res) => {
   const d = parsed.data;
   const name = stripHtmlTags(d.name);
   const slug = slugify(d.slug || name);
+  if (!slug) return res.status(400).json({ error: 'Valid product name or slug is required.' });
   const clash = await Product.findOne({ slug }).lean();
   if (clash) return res.status(409).json({ error: `Product slug "${slug}" already exists.` });
 
-  const resolvedImages = await Promise.all(
-    d.images.filter(Boolean).map((img) => resolveImageUrlForStorage(img))
-  );
+  const [resolvedImages, resolvedOgImage] = await Promise.all([
+    Promise.all(d.images.filter(Boolean).map((img) => resolveImageUrlForStorage(img))),
+    resolveImageUrlForStorage(d.ogImage),
+  ]);
 
   const product = await Product.create({
     name,
@@ -1411,6 +1414,12 @@ router.post('/products', async (req, res) => {
     pricingStatus: stripHtmlTags(d.pricingStatus),
     published: d.published,
     order: d.order,
+    seoTitle: stripHtmlTags(d.seoTitle),
+    seoDescription: stripHtmlTags(d.seoDescription),
+    canonicalUrl: d.canonicalUrl,
+    ogImage: resolvedOgImage,
+    noIndex: d.noIndex,
+    focusKeyword: stripHtmlTags(d.focusKeyword),
   });
   await logAdminActivity(req.user!, 'create_product', 'Product', product._id.toString(), product.name);
   res.status(201).json({ product });
@@ -1428,6 +1437,8 @@ router.patch('/products/:id', async (req, res) => {
       typeof img === 'string' ? normalizeImageUrl(img) : img
     );
   }
+  if (typeof raw.ogImage === 'string') candidate.ogImage = normalizeImageUrl(raw.ogImage);
+
   const parsed = productPatchSchema.safeParse(candidate);
   if (!parsed.success) {
     return res.status(400).json({
@@ -1455,6 +1466,16 @@ router.patch('/products/:id', async (req, res) => {
   if (d.pricingStatus !== undefined) update.pricingStatus = stripHtmlTags(d.pricingStatus);
   if (d.published !== undefined) update.published = d.published;
   if (d.order !== undefined) update.order = d.order;
+  if (d.seoTitle !== undefined) update.seoTitle = stripHtmlTags(d.seoTitle);
+  if (d.seoDescription !== undefined) update.seoDescription = stripHtmlTags(d.seoDescription);
+  if (d.canonicalUrl !== undefined) update.canonicalUrl = d.canonicalUrl;
+  if (d.ogImage !== undefined) update.ogImage = await resolveImageUrlForStorage(d.ogImage);
+  if (d.noIndex !== undefined) update.noIndex = d.noIndex;
+  if (d.focusKeyword !== undefined) update.focusKeyword = stripHtmlTags(d.focusKeyword);
+
+  if (Object.keys(update).length === 0) {
+    return res.status(400).json({ error: 'No valid product fields provided to update.' });
+  }
 
   const updated = await Product.findByIdAndUpdate(req.params.id, { $set: update }, { returnDocument: 'after' });
   if (!updated) return res.status(404).json({ error: 'Product not found.' });
