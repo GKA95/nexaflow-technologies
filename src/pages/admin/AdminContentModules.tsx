@@ -664,15 +664,15 @@ export function AdminProductsModule() {
                     <label className="block text-xs font-medium mb-1">
                       Focus Keyword(s) (Target Customer Searches)
                     </label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={2}
                       value={editing.focusKeyword || ''}
                       onChange={(e) => {
                         setEditing({ ...editing, focusKeyword: e.target.value });
                         setDirty(true);
                         setErrors((p) => ({ ...p, focusKeyword: '' }));
                       }}
-                      placeholder="e.g. AI workflow automation software, business analytics Ghana"
+                      placeholder="e.g. AI workflow automation software, business analytics Ghana, enterprise ERP automation..."
                       aria-invalid={Boolean(errors.focusKeyword)}
                       className={fieldBorderClass(
                         'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',

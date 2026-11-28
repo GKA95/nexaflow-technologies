@@ -295,7 +295,7 @@ export const courseWriteSchema = z.object({
   canonicalUrl: safeUrlOrPathSchema.optional().default(''),
   ogImage: safeUrlOrPathSchema.optional().default(''),
   noIndex: z.boolean().optional().default(false),
-  focusKeyword: z.string().trim().max(120).optional().default(''),
+  focusKeyword: z.string().trim().optional().default(''),
 });
 
 export const moduleWriteSchema = z.object({
@@ -368,7 +368,7 @@ export const productWriteSchema = z.object({
   canonicalUrl: safeUrlOrPathSchema.optional().default(''),
   ogImage: safeUrlOrPathSchema.optional().default(''),
   noIndex: z.boolean().optional().default(false),
-  focusKeyword: z.string().trim().max(120).optional().default(''),
+  focusKeyword: z.string().trim().optional().default(''),
 });
 
 export const serviceWriteSchema = z.object({
@@ -495,7 +495,7 @@ export const seoPageUpdateSchema = z.object({
   ogTitle: z.string().trim().max(180).optional().default(''),
   ogDescription: z.string().trim().max(400).optional().default(''),
   ogImage: safeUrlOrPathSchema.optional().default(''),
-  focusKeyword: z.string().trim().max(120).optional().default(''),
+  focusKeyword: z.string().trim().optional().default(''),
   noIndex: z.boolean().optional().default(false),
 });
 

@@ -699,18 +699,21 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
   });
 
   test('productWriteSchema, productPatchSchema, and PATCH /products/:id support SEO fields without side effects', async () => {
+    const longFocusKeywords = Array.from({ length: 20 }, (_, i) => `enterprise ai keyword ${i + 1}`).join(', ');
+    assert.ok(longFocusKeywords.length > 400);
+
     const created = productWriteSchema.parse({
       name: 'GridMind AI Platform',
       shortDescription: 'Automated business analytics and intelligent workflow orchestration.',
       seoTitle: 'GridMind AI | Workflow Automation Platform',
       seoDescription: 'Automate enterprise operations with GridMind AI. Request a live demo today.',
-      focusKeyword: 'AI workflow automation Ghana',
+      focusKeyword: longFocusKeywords,
       ogImage: 'https://i.imgur.com/abc1234.jpg',
       canonicalUrl: '/products/gridmind-ai',
       noIndex: false,
     });
     assert.equal(created.seoTitle, 'GridMind AI | Workflow Automation Platform');
-    assert.equal(created.focusKeyword, 'AI workflow automation Ghana');
+    assert.equal(created.focusKeyword, longFocusKeywords);
     assert.equal(created.noIndex, false);
 
     const seoOnlyPatch = productPatchSchema.safeParse({
