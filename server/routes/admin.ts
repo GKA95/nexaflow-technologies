@@ -541,6 +541,9 @@ router.patch('/courses/:id', async (req, res) => {
   }
   const raw = req.body || {};
   const candidate: Record<string, unknown> = { ...raw };
+  if (raw.allowRatings !== undefined && raw.ratingsEnabled === undefined) {
+    candidate.ratingsEnabled = raw.allowRatings;
+  }
   if (raw.price !== undefined) candidate.price = Number(raw.price);
   if (raw.order !== undefined) candidate.order = Number(raw.order);
   if (typeof raw.coverImage === 'string') candidate.coverImage = normalizeImageUrl(raw.coverImage);
@@ -574,6 +577,10 @@ router.patch('/courses/:id', async (req, res) => {
   if (d.ogImage !== undefined) update.ogImage = await resolveImageUrlForStorage(d.ogImage);
   if (d.noIndex !== undefined) update.noIndex = d.noIndex;
   if (d.focusKeyword !== undefined) update.focusKeyword = stripHtmlTags(d.focusKeyword);
+
+  if (Object.keys(update).length === 0) {
+    return res.status(400).json({ error: 'No valid course fields provided to update.' });
+  }
 
   const updated = await Course.findByIdAndUpdate(req.params.id, { $set: update }, { returnDocument: 'after' });
   if (!updated) return res.status(404).json({ error: 'Course not found.' });

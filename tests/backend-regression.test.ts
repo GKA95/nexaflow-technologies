@@ -15,6 +15,7 @@ import {
   signSessionToken,
 } from '../server/middleware/auth.js';
 import {
+  AdminActivity,
   Article,
   Coupon,
   Course,
@@ -27,6 +28,7 @@ import {
   SupportTicket,
   User,
 } from '../server/models.js';
+import adminRouter from '../server/routes/admin.js';
 import { buildCourseJsonLd, renderSeoInjectedHtml } from '../server/routes/seo.js';
 import {
   needsServerImageResolution,
@@ -582,6 +584,85 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
     assert.deepEqual(workShowcasePatchSchema.parse({ featured: false }), { featured: false });
     assert.deepEqual(testimonialPatchSchema.parse({ published: false }), { published: false });
     assert.deepEqual(couponPatchSchema.parse({ active: false }), { active: false });
+  });
+
+  test('PATCH /courses/:id strictly updates rating flag without modifying published', async () => {
+    const patchLayer = (
+      adminRouter as unknown as {
+        stack: Array<{
+          route?: {
+            path?: string;
+            methods?: Record<string, boolean>;
+            stack?: Array<{ handle: (req: Request, res: Response, next: (err?: unknown) => void) => unknown }>;
+          };
+        }>;
+      }
+    ).stack.find((l) => l.route?.path === '/courses/:id' && l.route?.methods?.patch);
+    assert.ok(patchLayer?.route?.stack?.[0]?.handle, 'PATCH /courses/:id handler should exist');
+    const handler = patchLayer.route.stack[0].handle;
+
+    const courseId = new mongoose.Types.ObjectId().toString();
+    const recordedUpdates: Array<Record<string, unknown>> = [];
+
+    const origFindByIdAndUpdate = Course.findByIdAndUpdate;
+    const origActivityCreate = AdminActivity.create;
+    (Course as unknown as Record<string, unknown>).findByIdAndUpdate = async (
+      _id: string,
+      updateDoc: { $set: Record<string, unknown> }
+    ) => {
+      recordedUpdates.push(updateDoc.$set);
+      return {
+        _id: courseId,
+        title: 'Production AI Architecture',
+        published: true,
+        ratingsEnabled: updateDoc.$set.ratingsEnabled ?? true,
+      };
+    };
+    (AdminActivity as unknown as Record<string, unknown>).create = async () => ({});
+
+    const invokePatch = (body: Record<string, unknown>) =>
+      new Promise<{ statusCode: number; payload: Record<string, unknown> }>((resolve, reject) => {
+        let statusCode = 200;
+        const req = {
+          params: { id: courseId },
+          body,
+          user: { id: new mongoose.Types.ObjectId().toString(), email: 'admin@nexaflow.test' },
+        } as unknown as Request;
+        const res = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(data: Record<string, unknown>) {
+            resolve({ statusCode, payload: data });
+            return this;
+          },
+        } as unknown as Response;
+        handler(req, res, (err) => {
+          if (err) reject(err);
+        });
+      });
+
+    try {
+      const r1 = await invokePatch({ ratingsEnabled: false });
+      assert.equal(r1.statusCode, 200);
+      assert.deepEqual(recordedUpdates[0], { ratingsEnabled: false });
+      assert.equal('published' in recordedUpdates[0], false);
+      assert.equal((r1.payload.course as { published?: boolean }).published, true);
+
+      const r2 = await invokePatch({ allowRatings: false });
+      assert.equal(r2.statusCode, 200);
+      assert.deepEqual(recordedUpdates[1], { ratingsEnabled: false });
+      assert.equal('published' in recordedUpdates[1], false);
+      assert.equal((r2.payload.course as { published?: boolean }).published, true);
+
+      const r3 = await invokePatch({});
+      assert.equal(r3.statusCode, 400);
+      assert.equal(recordedUpdates.length, 2);
+    } finally {
+      (Course as unknown as Record<string, unknown>).findByIdAndUpdate = origFindByIdAndUpdate;
+      (AdminActivity as unknown as Record<string, unknown>).create = origActivityCreate;
+    }
   });
 
   test('buildCourseJsonLd omits aggregateRating and review when ratingsEnabled is false', () => {
