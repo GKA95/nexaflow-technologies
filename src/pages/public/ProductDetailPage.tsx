@@ -148,7 +148,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
                     rel="noopener noreferrer"
                     className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[#1A2550] px-4 py-3 text-sm font-medium text-[#F7F8FF] hover:border-[#00D4FF]"
                   >
-                    Open Demo
+                    {product.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website'}
                     <ExternalLink className="w-4 h-4" />
                   </a>
                 )}

@@ -81,6 +81,7 @@ export interface ProductItem {
   benefits: string[];
   images: string[];
   demoLink: string;
+  liveLinkLabel?: 'Open Website' | 'Open App' | string;
   pricingStatus: string;
   published: boolean;
   order: number;

@@ -1411,6 +1411,7 @@ router.post('/products', async (req, res) => {
     benefits: d.benefits.map(stripHtmlTags).filter(Boolean),
     images: resolvedImages.filter(Boolean),
     demoLink: d.demoLink,
+    liveLinkLabel: d.liveLinkLabel,
     pricingStatus: stripHtmlTags(d.pricingStatus),
     published: d.published,
     order: d.order,
@@ -1463,6 +1464,7 @@ router.patch('/products/:id', async (req, res) => {
     update.images = resolvedImages.filter(Boolean);
   }
   if (d.demoLink !== undefined) update.demoLink = d.demoLink;
+  if (d.liveLinkLabel !== undefined) update.liveLinkLabel = d.liveLinkLabel;
   if (d.pricingStatus !== undefined) update.pricingStatus = stripHtmlTags(d.pricingStatus);
   if (d.published !== undefined) update.published = d.published;
   if (d.order !== undefined) update.order = d.order;

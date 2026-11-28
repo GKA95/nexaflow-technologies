@@ -360,6 +360,7 @@ export const productWriteSchema = z.object({
   benefits: z.array(z.string().trim().max(300)).max(30).optional().default([]),
   images: z.array(safeUrlOrPathSchema).max(20).optional().default([]),
   demoLink: safeUrlOrPathSchema.optional().default(''),
+  liveLinkLabel: z.enum(['Open Website', 'Open App']).optional().default('Open Website'),
   pricingStatus: z.string().trim().max(120).optional().default('Contact for Pricing'),
   published: z.boolean().optional().default(true),
   order: z.number().int().min(0).max(9999).optional().default(0),

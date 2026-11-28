@@ -706,7 +706,7 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
       name: 'GridMind AI Platform',
       shortDescription: 'Automated business analytics and intelligent workflow orchestration.',
       seoTitle: 'GridMind AI | Workflow Automation Platform',
-      seoDescription: 'Automate enterprise operations with GridMind AI. Request a live demo today.',
+      seoDescription: 'Automate enterprise operations with GridMind AI. Explore the live platform today.',
       focusKeyword: longFocusKeywords,
       ogImage: 'https://i.imgur.com/abc1234.jpg',
       canonicalUrl: '/products/gridmind-ai',
@@ -715,6 +715,14 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
     assert.equal(created.seoTitle, 'GridMind AI | Workflow Automation Platform');
     assert.equal(created.focusKeyword, longFocusKeywords);
     assert.equal(created.noIndex, false);
+    assert.equal(created.liveLinkLabel, 'Open Website');
+
+    const appProduct = productWriteSchema.parse({
+      name: 'FlowPulse App',
+      shortDescription: 'Production SaaS control plane for automated ops.',
+      liveLinkLabel: 'Open App',
+    });
+    assert.equal(appProduct.liveLinkLabel, 'Open App');
 
     const seoOnlyPatch = productPatchSchema.safeParse({
       seoTitle: 'GridMind AI Enterprise Suite',
@@ -727,6 +735,7 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
         focusKeyword: 'enterprise AI analytics',
       });
       assert.equal('published' in seoOnlyPatch.data, false);
+      assert.equal('liveLinkLabel' in seoOnlyPatch.data, false);
     }
 
     const postLayer = (
@@ -811,18 +820,20 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
       const createdRes = await invokeRoute(postHandler, {
         name: 'GridMind AI Platform',
         shortDescription: 'Automated business analytics and intelligent workflow orchestration.',
+        liveLinkLabel: 'Open App',
         seoTitle: 'GridMind AI | Workflow Automation Platform',
-        seoDescription: 'Automate enterprise operations with GridMind AI. Request a live demo today.',
+        seoDescription: 'Automate enterprise operations with GridMind AI. Explore the live app today.',
         canonicalUrl: '/products/gridmind-ai',
         ogImage: 'https://imgur.com/xYz9876',
         noIndex: false,
         focusKeyword: 'AI workflow automation',
       });
       assert.equal(createdRes.statusCode, 201);
+      assert.equal(recordedCreates[0].liveLinkLabel, 'Open App');
       assert.equal(recordedCreates[0].seoTitle, 'GridMind AI | Workflow Automation Platform');
       assert.equal(
         recordedCreates[0].seoDescription,
-        'Automate enterprise operations with GridMind AI. Request a live demo today.'
+        'Automate enterprise operations with GridMind AI. Explore the live app today.'
       );
       assert.equal(recordedCreates[0].canonicalUrl, '/products/gridmind-ai');
       assert.equal(recordedCreates[0].ogImage, 'https://i.imgur.com/xYz9876.jpg');
@@ -832,6 +843,7 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
       const r1 = await invokeRoute(
         handler,
         {
+          liveLinkLabel: 'Open Website',
           seoTitle: 'GridMind AI | NexaFlow',
           seoDescription: 'Updated product search summary.',
           canonicalUrl: 'https://nexaflowtech.com/products/gridmind-ai',
@@ -842,6 +854,7 @@ describe('Strict active enrolment counting & per-course ratings toggle', () => {
         { id: productId }
       );
       assert.equal(r1.statusCode, 200);
+      assert.equal(recordedUpdates[0].liveLinkLabel, 'Open Website');
       assert.equal(recordedUpdates[0].seoTitle, 'GridMind AI | NexaFlow');
       assert.equal(recordedUpdates[0].seoDescription, 'Updated product search summary.');
       assert.equal(recordedUpdates[0].canonicalUrl, 'https://nexaflowtech.com/products/gridmind-ai');

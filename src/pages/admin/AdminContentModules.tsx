@@ -196,6 +196,7 @@ export function AdminProductsModule() {
       benefits: (editing.benefits || []).map((s) => s.trim()).filter(Boolean),
       images: cleanedImages,
       demoLink: (editing.demoLink || '').trim(),
+      liveLinkLabel: editing.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website',
       pricingStatus: editing.pricingStatus || 'Contact for Pricing',
       published: Boolean(editing.published),
       order: Number(editing.order ?? 0),
@@ -254,7 +255,7 @@ export function AdminProductsModule() {
   const snippetDesc =
     (editing?.seoDescription || '').trim() ||
     (editing?.shortDescription || '').trim() ||
-    'Summarize how this product helps customers and invite them to book a demo or enquire.';
+    'Summarize how this product helps customers and invite them to explore the live platform or enquire.';
   const snippetUrl =
     (editing?.canonicalUrl || '').trim() || `${origin}/products/${slugPreview}`;
 
@@ -280,6 +281,7 @@ export function AdminProductsModule() {
               benefits: [],
               images: [],
               demoLink: '',
+              liveLinkLabel: 'Open Website',
               pricingStatus: 'Contact for Pricing',
               published: true,
               order: products.length + 1,
@@ -498,25 +500,42 @@ export function AdminProductsModule() {
 
                 <div>
                   <label className="block text-xs font-medium mb-1">
-                    Demo / Live Product URL (optional)
+                    Live Website / App URL (optional)
                   </label>
-                  <input
-                    type="text"
-                    value={editing.demoLink || ''}
-                    onChange={(e) => {
-                      setEditing({ ...editing, demoLink: e.target.value });
-                      setDirty(true);
-                      setErrors((p) => ({ ...p, demoLink: '' }));
-                    }}
-                    placeholder="https://demo.yourdomain.com or /contact"
-                    aria-invalid={Boolean(errors.demoLink)}
-                    className={fieldBorderClass(
-                      'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
-                      errors.demoLink
-                    )}
-                  />
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={editing.demoLink || ''}
+                      onChange={(e) => {
+                        setEditing({ ...editing, demoLink: e.target.value });
+                        setDirty(true);
+                        setErrors((p) => ({ ...p, demoLink: '' }));
+                      }}
+                      placeholder="https://yourproduct.com or https://app.yourdomain.com"
+                      aria-invalid={Boolean(errors.demoLink)}
+                      className={fieldBorderClass(
+                        'flex-1 rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-sm',
+                        errors.demoLink
+                      )}
+                    />
+                    <select
+                      aria-label="Live button label"
+                      value={editing.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website'}
+                      onChange={(e) => {
+                        setEditing({
+                          ...editing,
+                          liveLinkLabel: e.target.value as 'Open Website' | 'Open App',
+                        });
+                        setDirty(true);
+                      }}
+                      className="rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-[#F6F8FC] dark:bg-[#03051B] px-3 py-2 text-xs font-medium shrink-0"
+                    >
+                      <option value="Open Website">Button: Open Website</option>
+                      <option value="Open App">Button: Open App</option>
+                    </select>
+                  </div>
                   <p className="mt-1 text-[11px] text-[#4A5578] dark:text-[#AEB8D4]">
-                    Displays an &ldquo;Open Demo&rdquo; button next to the customer enquiry CTA on the product page.
+                    Displays an &ldquo;{editing.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website'}&rdquo; button next to the customer enquiry CTA on the product page.
                   </p>
                   <FieldError message={errors.demoLink} />
                 </div>
@@ -703,7 +722,7 @@ export function AdminProductsModule() {
                       setDirty(true);
                       setErrors((p) => ({ ...p, seoDescription: '' }));
                     }}
-                    placeholder="Describe who this product helps, the core outcome it delivers, and invite customers to request a demo or pricing..."
+                    placeholder="Describe who this product helps, the core outcome it delivers, and invite customers to visit the live site or request pricing..."
                     aria-invalid={Boolean(errors.seoDescription)}
                     className={fieldBorderClass(
                       'w-full rounded-lg border border-[#DCE3F2] dark:border-[#1A2550] bg-white dark:bg-[#080D2B] px-3 py-2 text-sm',

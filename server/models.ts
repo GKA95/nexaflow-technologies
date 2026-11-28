@@ -258,6 +258,7 @@ const ProductSchema = new Schema(
     benefits: [{ type: String }],
     images: [{ type: String }],
     demoLink: { type: String, default: '' },
+    liveLinkLabel: { type: String, enum: ['Open Website', 'Open App'], default: 'Open Website' },
     pricingStatus: { type: String, default: 'Contact for Pricing' },
     published: { type: Boolean, default: true, index: true },
     order: { type: Number, default: 0 },
