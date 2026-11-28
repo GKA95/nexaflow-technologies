@@ -582,7 +582,7 @@ export function AdminProductsModule() {
               <LazyRichTextEditor
                 label="Full Product Overview (Detailed Description for Prospects)"
                 compact
-                minHeightClass="min-h-[220px]"
+                minHeightClass="min-h-[240px]"
                 value={editing.fullDescription || ''}
                 onChange={(html) => {
                   setEditing((prev) => (prev ? { ...prev, fullDescription: html } : prev));
