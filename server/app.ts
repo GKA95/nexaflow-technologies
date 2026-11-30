@@ -12,6 +12,10 @@ import {
 } from './middleware/auth.js';
 import adminRoutes from './routes/admin.js';
 import authRoutes from './routes/auth.js';
+import discoveryRoutes, {
+  attachDiscoveryLinkHeaders,
+  markdownAcceptMiddleware,
+} from './routes/discovery.js';
 import learnerRoutes from './routes/learner.js';
 import paymentRoutes from './routes/payments.js';
 import publicRoutes from './routes/public.js';
@@ -99,8 +103,27 @@ export function createExpressApp() {
     next();
   });
 
-  // Strict request-aware CORS policy
+  // Strict request-aware CORS policy (open for public read-only discovery, MCP & markdown twins)
   app.use((req, res, next) => {
+    const p = req.path || '/';
+    const isPublicDiscovery =
+      p.startsWith('/.well-known/') ||
+      p === '/llms.txt' ||
+      p === '/sitemap.xml' ||
+      p === '/sitemap.xsl' ||
+      p === '/robots.txt' ||
+      p === '/mcp' ||
+      p === '/mcp/server-card' ||
+      p === '/api/openapi.json' ||
+      p.endsWith('.md');
+    if (isPublicDiscovery) {
+      return cors({
+        origin: '*',
+        methods: ['GET', 'POST', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Accept', 'Authorization'],
+      })(req, res, next);
+    }
+
     const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
       .split(',')[0]
       .trim();
@@ -150,8 +173,11 @@ export function createExpressApp() {
   // Global API rate limiter (excludes authenticated webhook path which uses HMAC-SHA512)
   app.use('/api', generalApiLimiter);
 
-  // SEO XML Sitemap & Robots.txt
+  // RFC 8288 Link headers, Agentic Discovery (.well-known/*, /llms.txt, /mcp, *.md), and SEO routes
+  app.use(attachDiscoveryLinkHeaders);
+  app.use('/', discoveryRoutes);
   app.use('/', seoRoutes);
+  app.use(markdownAcceptMiddleware);
 
   // API Routes
   app.use('/api/public', publicRoutes);

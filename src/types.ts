@@ -330,5 +330,6 @@ export interface ResolvedMetaTags {
   siteName: string;
   keywords: string;
   noIndex: boolean;
+  markdownUrl?: string;
   structuredData: Record<string, unknown> | Array<Record<string, unknown>> | null;
 }

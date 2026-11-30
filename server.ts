@@ -26,11 +26,13 @@ async function startServer() {
 
   if (!isProd) {
     const crawlerUaPattern =
-      /([Gg]ooglebot|[Bb]ingbot|[Dd]uck[Dd]uck[Bb]ot|[Yy]andex[Bb]ot|[Bb]aiduspider|[Ff]acebookexternalhit|[Tt]witterbot|[Ll]inked[Ii]n[Bb]ot|[Ww]hats[Aa]pp|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Aa]pplebot|[Gg][Pp][Tt][Bb]ot|[Oo][Aa][Ii]-[Ss]earch[Bb]ot|[Cc]hat[Gg][Pp][Tt]-[Uu]ser|[Pp]erplexity[Bb]ot|[Cc]laude[Bb]ot|[Aa]nthropic-[Aa][Ii]|[Cc][Cc][Bb]ot)/;
+      /([Gg]ooglebot|[Bb]ingbot|[Dd]uck[Dd]uck[Bb]ot|[Yy]andex[Bb]ot|[Bb]aiduspider|[Ff]acebookexternalhit|[Tt]witterbot|[Ll]inked[Ii]n[Bb]ot|[Ww]hats[Aa]pp|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Aa]pplebot|[Gg][Pp][Tt][Bb]ot|[Oo][Aa][Ii]-[Ss]earch[Bb]ot|[Cc]hat[Gg][Pp][Tt]-[Uu]ser|[Pp]erplexity[Bb]ot|[Cc]laude[Bb]ot|[Aa]nthropic-[Aa][Ii]|[Cc][Cc][Bb]ot|[Gg]oogle-[Ee]xtended|[Bb]ytespider|[Aa]mazonbot|meta-externalagent|curl\/|[Ww]get\/|HTTPie\/|python-requests|python-httpx|aiohttp|undici|node-fetch)/;
     app.get('*', (req, res, next) => {
       const p = req.path || '/';
       if (
         p.startsWith('/api') ||
+        p.startsWith('/.well-known') ||
+        p.startsWith('/mcp') ||
         p.startsWith('/@') ||
         p.startsWith('/src/') ||
         p.startsWith('/node_modules/') ||

@@ -373,7 +373,7 @@ export function csrfOriginCheck(req: Request, res: Response, next: NextFunction)
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
-  if (req.path === '/api/payments/webhook') {
+  if (req.path === '/api/payments/webhook' || req.path === '/mcp') {
     return next();
   }
   const origin = req.headers.origin;

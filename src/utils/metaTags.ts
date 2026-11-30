@@ -325,6 +325,25 @@ export function resolveRouteMeta(params: {
         : dbStructuredData ?? defaultStructuredData
       : null;
 
+  const normalizedForMarkdown =
+    cleanPath === '/courses'
+      ? '/learn'
+      : cleanPath.startsWith('/courses/')
+        ? `/learn/${cleanPath.slice('/courses/'.length)}`
+        : cleanPath;
+  const isPrivateRoute =
+    normalizedForMarkdown.startsWith('/portal-admin') ||
+    normalizedForMarkdown.startsWith('/learner') ||
+    normalizedForMarkdown.startsWith('/auth');
+  const markdownPath =
+    normalizedForMarkdown === '/' ? '/index.md' : `${normalizedForMarkdown}.md`;
+  const markdownUrl =
+    !finalNoIndex && !isPrivateRoute && canonicalOrigin
+      ? `${canonicalOrigin}${markdownPath}`
+      : !finalNoIndex && !isPrivateRoute
+        ? markdownPath
+        : undefined;
+
   return {
     title: finalTitle,
     description: finalDescription,
@@ -338,6 +357,7 @@ export function resolveRouteMeta(params: {
     siteName: remoteMeta?.siteName || siteName,
     keywords: finalKeywords,
     noIndex: finalNoIndex,
+    markdownUrl,
     structuredData: finalStructuredData,
   };
 }
@@ -413,6 +433,24 @@ export function applyDocumentHeadMeta(
     document.head.appendChild(linkCanonical);
   }
   linkCanonical.setAttribute('href', meta.canonicalUrl);
+
+  // Markdown Twin Alternate Link
+  const existingMarkdownAlt = document.head.querySelector(
+    'link[rel="alternate"][type="text/markdown"]'
+  ) as HTMLLinkElement | null;
+  if (meta.markdownUrl && !meta.noIndex) {
+    if (existingMarkdownAlt) {
+      existingMarkdownAlt.setAttribute('href', meta.markdownUrl);
+    } else {
+      const linkMd = document.createElement('link');
+      linkMd.setAttribute('rel', 'alternate');
+      linkMd.setAttribute('type', 'text/markdown');
+      linkMd.setAttribute('href', meta.markdownUrl);
+      document.head.appendChild(linkMd);
+    }
+  } else if (existingMarkdownAlt) {
+    existingMarkdownAlt.remove();
+  }
 
   // Google Search Console verification tag
   if (gscVerificationTag?.trim()) {

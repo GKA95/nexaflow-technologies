@@ -53,8 +53,13 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,webp,svg,woff,woff2}'],
           navigateFallbackDenylist: [
             /^\/api\//,
+            /^\/\.well-known\//,
+            /^\/mcp(?:\/|$)/,
+            /^\/llms\.txt$/,
             /^\/sitemap\.xml$/,
+            /^\/sitemap\.xsl$/,
             /^\/robots\.txt$/,
+            /\.md$/i,
             /^\/portal-admin/,
           ],
         },

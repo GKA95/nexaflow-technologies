@@ -57,14 +57,14 @@ const ALLOWED_QUERY_TYPES = new Set<SeoQueryType>([
   'article',
 ]);
 
-const LEGAL_PAGE_LABELS: Record<string, string> = {
+export const LEGAL_PAGE_LABELS: Record<string, string> = {
   privacy: 'Privacy Policy',
   terms: 'Terms of Service',
   cookies: 'Cookie & Analytics Notice',
   refund: 'Course & Refund Policy',
 };
 
-const STATIC_PAGE_DEFAULTS: Record<string, { titleSuffixLabel: string; schemaType?: string }> = {
+export const STATIC_PAGE_DEFAULTS: Record<string, { titleSuffixLabel: string; schemaType?: string }> = {
   about: { titleSuffixLabel: 'About', schemaType: 'AboutPage' },
   solutions: { titleSuffixLabel: 'Solutions & Services', schemaType: 'CollectionPage' },
   products: { titleSuffixLabel: 'Products & Platforms', schemaType: 'CollectionPage' },
@@ -78,7 +78,7 @@ const STATIC_PAGE_DEFAULTS: Record<string, { titleSuffixLabel: string; schemaTyp
 
 const htmlTemplateCache = new Map<string, string>();
 
-function getBaseUrl(req: Request, canonicalOverride?: string): string {
+export function getBaseUrl(req: Request, canonicalOverride?: string): string {
   if (canonicalOverride?.trim()) {
     return canonicalOverride.trim().replace(/\/+$/, '');
   }
@@ -94,7 +94,7 @@ function getBaseUrl(req: Request, canonicalOverride?: string): string {
   return resolveRequestBaseUrl(req);
 }
 
-function cleanText(value: unknown, maxLen = 500): string {
+export function cleanText(value: unknown, maxLen = 500): string {
   if (typeof value !== 'string') return '';
   return stripHtmlTags(extractPlainText(value)).replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
@@ -121,7 +121,7 @@ function safeJsonLdStringify(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
-function normalizeSeoPath(rawPath: unknown): string {
+export function normalizeSeoPath(rawPath: unknown): string {
   if (typeof rawPath !== 'string') return '/';
   const withoutCtrl = rawPath.replace(/[\u0000-\u001F\u007F]/g, '').trim();
   const pathPart = withoutCtrl.split('?')[0]?.split('#')[0] || '/';
@@ -131,7 +131,45 @@ function normalizeSeoPath(rawPath: unknown): string {
   return collapsed.replace(/\/+$/, '');
 }
 
-function normalizeSlug(rawSlug: unknown): string {
+export function getMarkdownTwinPath(rawPath: unknown): string {
+  let normalized = normalizeSeoPath(rawPath);
+  if (normalized === '/courses') {
+    normalized = '/learn';
+  } else if (normalized.startsWith('/courses/')) {
+    normalized = `/learn/${normalized.slice('/courses/'.length)}`;
+  }
+  if (normalized === '/') return '/index.md';
+  return normalized.endsWith('.md') ? normalized : `${normalized}.md`;
+}
+
+export function isPrivateOrUtilityPath(pathValue: string): boolean {
+  const normalized = normalizeSeoPath(pathValue);
+  return (
+    normalized === '/portal-admin' ||
+    normalized.startsWith('/portal-admin/') ||
+    normalized === '/learner' ||
+    normalized.startsWith('/learner/') ||
+    normalized === '/auth' ||
+    normalized.startsWith('/auth/')
+  );
+}
+
+export function buildDiscoveryLinkHeaderValue(pagePath?: string): string {
+  const links = [
+    '</sitemap.xml>; rel="sitemap"',
+  ];
+  if (pagePath && !isPrivateOrUtilityPath(pagePath)) {
+    links.push(`<${getMarkdownTwinPath(pagePath)}>; rel="alternate"; type="text/markdown"`);
+  }
+  links.push(
+    '</.well-known/openapi.json>; rel="service-desc"; type="application/openapi+json"',
+    '</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"',
+    '</llms.txt>; rel="describedby"; type="text/plain"'
+  );
+  return links.join(', ');
+}
+
+export function normalizeSlug(rawSlug: unknown): string {
   if (typeof rawSlug !== 'string') return '';
   return rawSlug
     .replace(/[\u0000-\u001F\u007F]/g, '')
@@ -395,7 +433,7 @@ function buildProductJsonLd(params: {
   };
 }
 
-async function resolveSiteContext(req: Request) {
+export async function resolveSiteContext(req: Request) {
   const dbReady = isDBConfigured() && Boolean(await connectDB());
   let dbSettings: Record<string, unknown> | null = null;
   if (dbReady) {
@@ -1320,6 +1358,19 @@ function upsertHeadLinkTag(html: string, rel: string, href: string): string {
   return html.replace(/<\/head>/i, `    ${tag}\n  </head>`);
 }
 
+function upsertMarkdownAlternateLinkTag(html: string, href: string | null): string {
+  const pattern =
+    /<link\b(?=[^>]*\brel=["']alternate["'])(?=[^>]*\btype=["']text\/markdown["'])[^>]*\/?>/i;
+  if (!href) {
+    return html.replace(pattern, '');
+  }
+  const tag = `<link rel="alternate" type="text/markdown" href="${escapeHtml(href)}" />`;
+  if (pattern.test(html)) {
+    return html.replace(pattern, tag);
+  }
+  return html.replace(/<\/head>/i, `    ${tag}\n  </head>`);
+}
+
 function buildSsrRootMarkup(params: {
   heading: string;
   description: string;
@@ -1358,7 +1409,14 @@ export async function renderSeoInjectedHtml(
 ): Promise<void> {
   try {
     const resolved = await resolveSeoMetadataForPath(req, req.path || '/');
-    const { meta, found, entityType, heading, crawlerLinks } = resolved;
+    const { meta, found, entityType, heading, crawlerLinks, path: resolvedPath, ctx } = resolved;
+
+    const advertiseMarkdown = found && entityType !== 'private' && !meta.noIndex;
+    const markdownPath = advertiseMarkdown ? getMarkdownTwinPath(resolvedPath) : null;
+    const markdownHref = markdownPath ? `${ctx.baseUrl}${markdownPath}` : null;
+
+    res.setHeader('Vary', 'Accept');
+    res.setHeader('Link', buildDiscoveryLinkHeaderValue(advertiseMarkdown ? resolvedPath : undefined));
 
     if (!found || entityType === 'private' || meta.noIndex) {
       res.setHeader('Cache-Control', 'no-store');
@@ -1400,6 +1458,7 @@ export async function renderSeoInjectedHtml(
     ${meta.gscVerificationTag ? `<meta name="google-site-verification" content="${escapeHtml(meta.gscVerificationTag)}" />` : ''}
     <link rel="canonical" href="${escapeHtml(meta.canonicalUrl)}" />
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    ${markdownHref ? `<link rel="alternate" type="text/markdown" href="${escapeHtml(markdownHref)}" />` : ''}
     <meta property="og:type" content="${escapeHtml(meta.ogType)}" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="${escapeHtml(meta.siteName)}" />
@@ -1436,6 +1495,7 @@ export async function renderSeoInjectedHtml(
       html = upsertHeadMetaTag(html, 'name', 'google-site-verification', meta.gscVerificationTag);
     }
     html = upsertHeadLinkTag(html, 'canonical', meta.canonicalUrl);
+    html = upsertMarkdownAlternateLinkTag(html, markdownHref);
     html = upsertHeadMetaTag(html, 'property', 'og:type', meta.ogType);
     html = upsertHeadMetaTag(html, 'property', 'og:site_name', meta.siteName);
     html = upsertHeadMetaTag(html, 'property', 'og:title', meta.ogTitle);

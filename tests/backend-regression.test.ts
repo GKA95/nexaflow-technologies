@@ -1013,3 +1013,176 @@ describe('Compound indexes & rich-text HTML sanitization / helpers', () => {
     assert.deepEqual(offending, []);
   });
 });
+
+describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Markdown Twins', () => {
+  let server: http.Server;
+  let baseUrl: string;
+
+  before(async () => {
+    const app = createExpressApp();
+    app.get('*', (req, res, next) => {
+      if (
+        req.path.startsWith('/api') ||
+        req.path.startsWith('/.well-known') ||
+        req.path.startsWith('/mcp') ||
+        req.path.endsWith('.md')
+      ) {
+        return next();
+      }
+      return void renderSeoInjectedHtml(req, res);
+    });
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  test('serves /.well-known/agent-skills/index.json with skill names, descriptions, and valid SKILL.md targets', async () => {
+    const res = await fetch(`${baseUrl}/.well-known/agent-skills/index.json`);
+    assert.equal(res.status, 200);
+    assert.match(String(res.headers.get('content-type')), /application\/json/i);
+    const body = (await res.json()) as {
+      skills?: Array<{ name?: string; description?: string; url?: string }>;
+    };
+    assert.ok(Array.isArray(body.skills) && body.skills.length >= 4);
+    for (const skill of body.skills) {
+      assert.ok(skill.name && skill.name.trim().length > 0);
+      assert.ok(skill.description && skill.description.trim().length > 20);
+      assert.ok(skill.url && skill.url.includes('/.well-known/agent-skills/'));
+    }
+
+    const firstSkillUrl = new URL(body.skills[0].url!);
+    const skillMdRes = await fetch(`${baseUrl}${firstSkillUrl.pathname}`);
+    assert.equal(skillMdRes.status, 200);
+    assert.match(String(skillMdRes.headers.get('content-type')), /text\/markdown/i);
+    const skillMdText = await skillMdRes.text();
+    assert.match(skillMdText, /^#\s+/);
+  });
+
+  test('serves /llms.txt as plain text (>=100 chars) with real product info, docs links, and MCP server info', async () => {
+    const res = await fetch(`${baseUrl}/llms.txt`);
+    assert.equal(res.status, 200);
+    assert.match(String(res.headers.get('content-type')), /text\/plain/i);
+    const text = await res.text();
+    assert.ok(text.length >= 300);
+    assert.match(text, /^#\s+/);
+    assert.equal(/<!doctype html>/i.test(text), false);
+    assert.match(text, /\/index\.md/);
+    assert.match(text, /\/mcp\/server-card/);
+    assert.match(text, /\/\.well-known\/ard\.json/);
+  });
+
+  test('serves /.well-known/ard.json, /.well-known/ai-catalog.json, /mcp/server-card, and live POST /mcp JSON-RPC', async () => {
+    const [ardRes, aiCatRes, cardRes, apiCatRes, openApiRes] = await Promise.all([
+      fetch(`${baseUrl}/.well-known/ard.json`),
+      fetch(`${baseUrl}/.well-known/ai-catalog.json`),
+      fetch(`${baseUrl}/mcp/server-card`),
+      fetch(`${baseUrl}/.well-known/api-catalog`),
+      fetch(`${baseUrl}/.well-known/openapi.json`),
+    ]);
+
+    assert.equal(ardRes.status, 200);
+    assert.equal(aiCatRes.status, 200);
+    assert.equal(cardRes.status, 200);
+    assert.equal(apiCatRes.status, 200);
+    assert.equal(openApiRes.status, 200);
+
+    const ard = (await ardRes.json()) as {
+      servers?: Array<{ url?: string; serverCardUrl?: string }>;
+      resources?: Array<{ type?: string; url?: string }>;
+    };
+    const aiCat = (await aiCatRes.json()) as typeof ard;
+    const card = (await cardRes.json()) as {
+      name?: string;
+      url?: string;
+      tools?: Array<{ name?: string }>;
+    };
+    const apiCat = (await apiCatRes.json()) as { linkset?: Array<Record<string, unknown>> };
+    const openApi = (await openApiRes.json()) as { openapi?: string; paths?: Record<string, unknown> };
+
+    assert.ok(ard.servers?.[0]?.url?.endsWith('/mcp'));
+    assert.ok(ard.servers?.[0]?.serverCardUrl?.endsWith('/mcp/server-card'));
+    assert.ok(aiCat.servers?.[0]?.url?.endsWith('/mcp'));
+    assert.ok(ard.resources?.some((r) => r.type === 'mcp-server'));
+    assert.ok(ard.resources?.some((r) => r.type === 'agent-skills'));
+    assert.equal(card.name, 'nexaflow-catalog-mcp');
+    assert.ok(card.url?.endsWith('/mcp'));
+    assert.ok(Array.isArray(card.tools) && card.tools.length >= 3);
+    assert.match(String(apiCatRes.headers.get('content-type')), /application\/linkset\+json/i);
+    assert.ok(Array.isArray(apiCat.linkset) && apiCat.linkset.length >= 1);
+    assert.equal(openApi.openapi, '3.1.0');
+    assert.ok(openApi.paths?.['/api/public/search']);
+
+    const mcpInitRes = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    assert.equal(mcpInitRes.status, 200);
+    const mcpInit = (await mcpInitRes.json()) as { result?: { serverInfo?: { name?: string } } };
+    assert.equal(mcpInit.result?.serverInfo?.name, 'nexaflow-catalog-mcp');
+
+    const mcpToolRes = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_product_details', arguments: { slug: 'gridmind-ai' } },
+      }),
+    });
+    assert.equal(mcpToolRes.status, 200);
+    const mcpTool = (await mcpToolRes.json()) as {
+      result?: { content?: Array<{ text?: string }> };
+    };
+    assert.match(String(mcpTool.result?.content?.[0]?.text), /GridMind AI/);
+  });
+
+  test('advertises RFC 8288 Link headers and <link rel="alternate" type="text/markdown"> pointing to real Markdown starting with #', async () => {
+    const routes = ['/', '/about', '/solutions', '/products/gridmind-ai', '/learn', '/contact'];
+    for (const route of routes) {
+      const htmlRes = await fetch(`${baseUrl}${route}`);
+      assert.equal(htmlRes.status, 200, `Expected 200 for ${route}`);
+
+      const linkHeader = String(htmlRes.headers.get('link') || '');
+      assert.match(linkHeader, /<\/sitemap\.xml>;\s*rel="sitemap"/);
+      assert.match(linkHeader, /rel="alternate";\s*type="text\/markdown"/);
+      assert.match(linkHeader, /rel="service-desc";\s*type="application\/openapi\+json"/);
+      assert.match(linkHeader, /rel="api-catalog";\s*type="application\/linkset\+json"/);
+
+      const html = await htmlRes.text();
+      const altMatch = html.match(
+        /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/markdown["'][^>]*href=["']([^"']+)["']/i
+      );
+      assert.ok(altMatch?.[1], `Expected markdown <link rel="alternate"> in HTML for ${route}`);
+
+      const targetUrl = new URL(altMatch[1], baseUrl);
+      const mdRes = await fetch(`${baseUrl}${targetUrl.pathname}`);
+      assert.equal(mdRes.status, 200, `Expected 200 for markdown target ${targetUrl.pathname}`);
+      assert.match(String(mdRes.headers.get('content-type')), /text\/markdown/i);
+      const mdBody = await mdRes.text();
+      assert.match(mdBody, /^#\s+/, `Markdown for ${route} must start with an H1 heading`);
+      assert.equal(/<!doctype html>/i.test(mdBody), false);
+    }
+
+    // Also verify Accept: text/markdown content negotiation
+    const acceptMdRes = await fetch(`${baseUrl}/products/gridmind-ai`, {
+      headers: { Accept: 'text/markdown' },
+    });
+    assert.equal(acceptMdRes.status, 200);
+    assert.match(String(acceptMdRes.headers.get('content-type')), /text\/markdown/i);
+    const acceptMdText = await acceptMdRes.text();
+    assert.match(acceptMdText, /^#\s+GridMind AI/);
+  });
+});
+
