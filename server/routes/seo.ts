@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { Request, Response } from 'express';
 import { connectDB, isDBConfigured } from '../db.js';
 import {
@@ -1910,11 +1911,14 @@ export async function renderSeoInjectedHtml(
 
     let template = '';
     if (distHtmlPath) {
-      template = !options?.skipCache ? htmlTemplateCache.get(distHtmlPath) || '' : '';
-      if (!template && fs.existsSync(distHtmlPath)) {
-        template = fs.readFileSync(distHtmlPath, 'utf8');
+      const candidatePath = fs.existsSync(distHtmlPath)
+        ? distHtmlPath
+        : path.resolve(path.dirname(distHtmlPath), '_app.html');
+      template = !options?.skipCache ? htmlTemplateCache.get(candidatePath) || '' : '';
+      if (!template && fs.existsSync(candidatePath)) {
+        template = fs.readFileSync(candidatePath, 'utf8');
         if (!options?.skipCache) {
-          htmlTemplateCache.set(distHtmlPath, template);
+          htmlTemplateCache.set(candidatePath, template);
         }
       }
       if (template && options?.transformHtml) {

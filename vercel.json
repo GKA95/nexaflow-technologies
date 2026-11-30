@@ -1,12 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build && cp dist/index.html dist/_app.html && rm -f dist/index.html",
   "outputDirectory": "dist",
   "functions": {
     "api/index.ts": {
       "maxDuration": 30,
-      "includeFiles": "{server/**,dist/index.html}"
+      "includeFiles": "{server/**,dist/_app.html}"
     }
   },
   "rewrites": [
@@ -68,6 +68,7 @@
     {
       "source": "/",
       "headers": [
+        { "key": "Vary", "value": "Accept" },
         {
           "key": "Link",
           "value": "</sitemap.xml>; rel=\"sitemap\", </index.md>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/openapi.json>; rel=\"service-desc\"; type=\"application/openapi+json\", </.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json\", </llms.txt>; rel=\"describedby\"; type=\"text/plain\""

@@ -1101,9 +1101,13 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.match(fullText, /^#\s+/);
 
     assert.match(String(agentsMdRes.headers.get('content-type')), /text\/markdown/i);
-    assert.match(await agentsMdRes.text(), /^#\s+/);
+    const agentsMdText = await agentsMdRes.text();
+    assert.match(agentsMdText, /^#\s+/);
+    assert.match(agentsMdText, /##\s+When to Use This/i);
     assert.match(String(llmsMdRes.headers.get('content-type')), /text\/markdown/i);
-    assert.match(await llmsMdRes.text(), /^#\s+/);
+    const llmsMdText = await llmsMdRes.text();
+    assert.match(llmsMdText, /^#\s+/);
+    assert.match(llmsMdText, /##\s+When to Use This/i);
   });
 
   test('serves >=500 chars raw HTML, sequential headings, homepage meta signals, Organization + ItemList JSON-LD, and real /about /contact /privacy pages', async () => {
@@ -1214,7 +1218,7 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.match(String(mdPreferredRes.headers.get('content-type')), /text\/markdown/i);
   });
 
-  test('serves /.well-known/ard.json, /.well-known/ai-catalog.json, /mcp/server-card, and live POST /mcp JSON-RPC', async () => {
+  test('serves /.well-known/ard.json and /.well-known/ai-catalog.json with urn:air identifiers, media types, url XOR data, typed OpenAPI operationIds, and Streamable HTTP MCP', async () => {
     const [ardRes, aiCatRes, cardRes, apiCatRes, openApiRes] = await Promise.all([
       fetch(`${baseUrl}/.well-known/ard.json`),
       fetch(`${baseUrl}/.well-known/ai-catalog.json`),
@@ -1229,8 +1233,23 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.equal(apiCatRes.status, 200);
     assert.equal(openApiRes.status, 200);
 
+    type CatalogEntry = {
+      identifier?: string;
+      type?: string;
+      url?: string;
+      data?: unknown;
+    };
     const ard = (await ardRes.json()) as {
+      specVersion?: string;
+      host?: { identifier?: string };
+      entries?: CatalogEntry[];
+    };
+    const aiCat = (await aiCatRes.json()) as {
+      specVersion?: string;
+      entries?: CatalogEntry[];
       servers?: Array<{
+        identifier?: string;
+        type?: string;
         $schema?: string;
         name?: string;
         description?: string;
@@ -1239,12 +1258,8 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
         remotes?: Array<{ type?: string; url?: string }>;
         tools?: unknown;
         url?: string;
-        serverCardUrl?: string;
-        card?: Record<string, unknown>;
       }>;
-      resources?: Array<{ type?: string; url?: string }>;
     };
-    const aiCat = (await aiCatRes.json()) as typeof ard;
     const card = (await cardRes.json()) as {
       $schema?: string;
       name?: string;
@@ -1255,7 +1270,11 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
       tools?: unknown;
     };
     const apiCat = (await apiCatRes.json()) as { linkset?: Array<Record<string, unknown>> };
-    const openApi = (await openApiRes.json()) as { openapi?: string; paths?: Record<string, unknown> };
+    const openApi = (await openApiRes.json()) as {
+      openapi?: string;
+      paths?: Record<string, Record<string, { operationId?: string; description?: string; responses?: Record<string, any>; requestBody?: any }>>;
+      components?: { schemas?: Record<string, unknown> };
+    };
 
     const EXPECTED_SCHEMA = 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json';
     assert.equal(card.$schema, EXPECTED_SCHEMA);
@@ -1266,46 +1285,108 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.equal(card.remotes?.[0]?.url, card.serverUrl);
     assert.equal('tools' in card, false, 'Server card must omit tools[] per extension schema');
 
+    for (const catalog of [ard, aiCat]) {
+      assert.ok(Array.isArray(catalog.entries) && catalog.entries.length >= 5);
+      for (const entry of catalog.entries) {
+        assert.match(
+          String(entry.identifier || ''),
+          /^urn:air:[a-z0-9.-]+(:[a-z0-9._-]+)+$/,
+          `Expected urn:air identifier on catalog entry, got ${entry.identifier}`
+        );
+        assert.match(
+          String(entry.type || ''),
+          /^[a-z]+\/[a-z0-9.+-]+$/i,
+          `Expected MIME media type on catalog entry, got ${entry.type}`
+        );
+        const hasUrl = typeof entry.url === 'string' && entry.url.startsWith('http');
+        const hasData = entry.data !== undefined && entry.data !== null;
+        assert.notEqual(
+          hasUrl,
+          hasData,
+          `Catalog entry ${entry.identifier} must have strictly one of url or data`
+        );
+      }
+      const entryTypes = new Set(catalog.entries.map((e) => e.type));
+      assert.ok(entryTypes.has('application/mcp-server-card+json'));
+      assert.ok(entryTypes.has('application/agent-skills+json'));
+      assert.ok(entryTypes.has('application/openapi+json'));
+      assert.ok(entryTypes.has('text/markdown'));
+    }
+
     assert.equal(aiCat.servers?.[0]?.$schema, EXPECTED_SCHEMA);
     assert.equal(aiCat.servers?.[0]?.name, card.name);
     assert.equal(aiCat.servers?.[0]?.remotes?.[0]?.url, card.serverUrl);
     assert.equal('tools' in (aiCat.servers?.[0] || {}), false);
-    assert.equal(aiCat.servers?.[0]?.card?.$schema, EXPECTED_SCHEMA);
-    assert.equal('tools' in (aiCat.servers?.[0]?.card || {}), false);
 
-    assert.ok(ard.servers?.[0]?.url?.endsWith('/mcp'));
-    assert.ok(ard.servers?.[0]?.serverCardUrl?.endsWith('/mcp/server-card'));
-    assert.ok(aiCat.servers?.[0]?.url?.endsWith('/mcp'));
-    assert.ok(ard.resources?.some((r) => r.type === 'mcp-server'));
-    assert.ok(ard.resources?.some((r) => r.type === 'agent-skills'));
     assert.match(String(apiCatRes.headers.get('content-type')), /application\/linkset\+json/i);
     assert.ok(Array.isArray(apiCat.linkset) && apiCat.linkset.length >= 1);
-    assert.equal(openApi.openapi, '3.1.0');
-    assert.ok(openApi.paths?.['/api/public/search']);
 
+    // OpenAPI 3.1 validation: unique operationIds, descriptions, typed schemas
+    assert.equal(openApi.openapi, '3.1.0');
+    assert.ok(openApi.components?.schemas && Object.keys(openApi.components.schemas).length >= 10);
+    const seenOps = new Set<string>();
+    const paths = openApi.paths || {};
+    assert.ok(Object.keys(paths).length >= 10);
+    for (const [routePath, methods] of Object.entries(paths)) {
+      for (const [method, op] of Object.entries(methods)) {
+        assert.ok(op.operationId && /^[a-zA-Z0-9_]+$/.test(op.operationId), `Missing valid operationId on ${method.toUpperCase()} ${routePath}`);
+        assert.equal(seenOps.has(op.operationId), false, `Duplicate operationId ${op.operationId}`);
+        seenOps.add(op.operationId);
+        assert.ok(op.description && op.description.length >= 20, `Missing description on ${op.operationId}`);
+        assert.ok(
+          op.responses?.['200']?.content?.['application/json']?.schema ||
+            op.responses?.['201']?.content?.['application/json']?.schema,
+          `Expected typed response schema on ${op.operationId}`
+        );
+      }
+    }
+    assert.ok(paths['/api/public/leads']?.post?.requestBody?.content?.['application/json']?.schema);
+
+    // Streamable HTTP MCP session, SSE negotiation, tools/list, tools/call, DELETE /mcp
     const mcpInitRes = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
     });
     assert.equal(mcpInitRes.status, 200);
+    const sessionId = mcpInitRes.headers.get('mcp-session-id');
+    assert.ok(sessionId && sessionId.length >= 8, 'Expected Mcp-Session-Id response header');
+    assert.ok(mcpInitRes.headers.get('mcp-protocol-version'));
     const mcpInit = (await mcpInitRes.json()) as { result?: { serverInfo?: { name?: string } } };
     assert.equal(mcpInit.result?.serverInfo?.name, card.name);
 
-    const mcpListToolsRes = await fetch(`${baseUrl}/mcp`, {
+    const mcpSseRes = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': sessionId,
+      },
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
     });
-    assert.equal(mcpListToolsRes.status, 200);
-    const mcpListTools = (await mcpListToolsRes.json()) as {
+    assert.equal(mcpSseRes.status, 200);
+    assert.match(String(mcpSseRes.headers.get('content-type')), /text\/event-stream/i);
+    assert.equal(mcpSseRes.headers.get('mcp-session-id'), sessionId);
+    const sseText = await mcpSseRes.text();
+    assert.match(sseText, /^event: message\ndata: /);
+    const sseJson = JSON.parse(sseText.replace(/^event: message\ndata: /, '').trim()) as {
       result?: { tools?: Array<{ name?: string }> };
     };
-    assert.ok(Array.isArray(mcpListTools.result?.tools) && mcpListTools.result!.tools.length >= 3);
+    const toolNames = (sseJson.result?.tools || []).map((t) => t.name);
+    assert.ok(toolNames.length >= 10);
+    assert.ok(toolNames.includes('submit_consultation_enquiry'));
+    assert.ok(toolNames.includes('get_product_details'));
+    assert.ok(toolNames.includes('get_course_details'));
 
     const mcpToolRes = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Mcp-Session-Id': sessionId,
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 3,
@@ -1318,6 +1399,12 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
       result?: { content?: Array<{ text?: string }> };
     };
     assert.match(String(mcpTool.result?.content?.[0]?.text), /GridMind AI/);
+
+    const mcpDeleteRes = await fetch(`${baseUrl}/mcp`, {
+      method: 'DELETE',
+      headers: { 'Mcp-Session-Id': sessionId },
+    });
+    assert.equal(mcpDeleteRes.status, 200);
   });
 
   test('returns real HTTP 404 with Markdown error body pointing to llms.txt and sitemap for unknown routes', async () => {

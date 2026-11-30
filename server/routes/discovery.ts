@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import { connectDB, isDBConfigured } from '../db.js';
 import { DEFAULT_PRODUCTS, DEFAULT_SERVICES, DEFAULT_SITE_SETTINGS } from '../defaults.js';
@@ -6,6 +7,7 @@ import {
   Article,
   Course,
   CourseReview,
+  Lead,
   Lesson,
   Module,
   Product,
@@ -153,8 +155,12 @@ function htmlToCleanMarkdown(raw: unknown): string {
 function setPublicDiscoveryHeaders(res: Response, contentType: string, cacheSeconds = 300) {
   res.setHeader('Content-Type', contentType);
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version'
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
   res.setHeader(
     'Cache-Control',
     cacheSeconds > 0
@@ -176,6 +182,62 @@ const MCP_TOOLS = [
           description: 'Keyword or phrase to match against offerings (optional).',
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_solutions',
+    description: 'List all published NexaFlow AI, Data, and Web Engineering solutions.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_solution_details',
+    description:
+      'Retrieve technical overview, problems addressed, and deliverables for a NexaFlow engineering service by slug.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: {
+          type: 'string',
+          description: 'Service URL slug (e.g. ai-automation, web-development, data-analytics).',
+        },
+      },
+      required: ['slug'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_products',
+    description:
+      'List all published NexaFlow software products and production platforms with categories, pricing status, and live URLs.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_product_details',
+    description:
+      'Retrieve features, benefits, pricing status, and live URL for a NexaFlow software product by slug.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Product URL slug (e.g. gridmind-ai).' },
+      },
+      required: ['slug'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_courses',
+    description:
+      'List all published NexaFlow Learn online courses with pricing, currency, and concise descriptions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Optional keyword filter for course title or description.',
+        },
+      },
+      additionalProperties: false,
     },
   },
   {
@@ -188,24 +250,82 @@ const MCP_TOOLS = [
         slug: { type: 'string', description: 'Course URL slug.' },
       },
       required: ['slug'],
+      additionalProperties: false,
     },
   },
   {
-    name: 'get_product_details',
+    name: 'list_articles',
     description:
-      'Retrieve features, benefits, pricing status, and live URL for a NexaFlow software product by slug.',
+      'List published NexaFlow engineering articles, guides, and technical insights.',
     inputSchema: {
       type: 'object',
       properties: {
-        slug: { type: 'string', description: 'Product URL slug (e.g. gridmind-ai).' },
+        category: {
+          type: 'string',
+          description: 'Optional article category filter.',
+        },
       },
-      required: ['slug'],
+      additionalProperties: false,
     },
   },
   {
-    name: 'list_solutions',
-    description: 'List all published NexaFlow AI, Data, and Web Engineering solutions.',
-    inputSchema: { type: 'object', properties: {} },
+    name: 'get_seo_catalog_index',
+    description:
+      'Retrieve a consolidated directory of published pages, courses, products, services, and articles with canonical and Markdown URLs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['courses', 'products', 'services', 'articles', 'pages'],
+          description: 'Optional resource category filter.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'submit_consultation_enquiry',
+    description:
+      'Submit a structured project consultation, software product enquiry, or training request to NexaFlow Technologies.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fullName: { type: 'string', description: 'Full name of the requester.' },
+        email: { type: 'string', description: 'Valid business or personal email address.' },
+        phone: { type: 'string', description: 'Optional phone or WhatsApp number.' },
+        company: { type: 'string', description: 'Optional organization or company name.' },
+        interestType: {
+          type: 'string',
+          enum: ['Service', 'Product', 'Course', 'General'],
+          description: 'Category of enquiry.',
+        },
+        interestName: {
+          type: 'string',
+          description: 'Specific service, product, or course name of interest.',
+        },
+        description: {
+          type: 'string',
+          description: 'Project scope, goals, timeline, or question summary.',
+        },
+        preferredContact: {
+          type: 'string',
+          enum: ['Email', 'Phone', 'WhatsApp'],
+          description: 'Preferred reply channel.',
+        },
+        consentGiven: {
+          type: 'boolean',
+          description: 'Must be true to record and process the enquiry.',
+        },
+      },
+      required: ['fullName', 'email', 'interestType', 'description', 'consentGiven'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'check_service_health',
+    description: 'Check runtime health and database connectivity status of the NexaFlow platform.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
 
@@ -223,6 +343,23 @@ const MCP_RESOURCES = [
     mimeType: 'application/json',
   },
 ];
+
+function getAirPublisherDomain(baseUrl: string): string {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    if (
+      !hostname ||
+      hostname === 'localhost' ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) ||
+      hostname.includes(':')
+    ) {
+      return 'nexaflowtech.com';
+    }
+    return hostname;
+  } catch {
+    return 'nexaflowtech.com';
+  }
+}
 
 function buildReverseDnsServerName(baseUrl: string): string {
   try {
@@ -271,18 +408,118 @@ function buildMcpServerCard(baseUrl: string, siteName: string) {
     capabilities: {
       tools: { listChanged: false },
       resources: { listChanged: false },
+      prompts: { listChanged: false },
     },
     documentation: `${baseUrl}/llms.txt`,
   };
 }
 
-function buildUnifiedCatalogPayload(baseUrl: string, siteName: string, description: string) {
+function buildCatalogEntries(
+  baseUrl: string,
+  siteName: string,
+  publisherDomain: string,
+  contactEmail: string
+) {
   const serverCard = buildMcpServerCard(baseUrl, siteName);
-  const cardUrl = `${baseUrl}/mcp/server-card`;
+  const trustManifest = {
+    identity: baseUrl,
+    contact: contactEmail,
+    canonicalUrl: `${baseUrl}/.well-known/ard.json`,
+  };
+
+  return [
+    {
+      identifier: `urn:air:${publisherDomain}:mcp:nexaflow-catalog`,
+      displayName: `${siteName} Catalog MCP Server`,
+      type: 'application/mcp-server-card+json',
+      url: `${baseUrl}/mcp/server-card`,
+      description: serverCard.description,
+      representativeQueries: [
+        'Search NexaFlow AI automation solutions, software products, and courses',
+        'Retrieve GridMind AI features, pricing status, and production website URL',
+        'Submit a technical project consultation enquiry via NexaFlow',
+      ],
+      trustManifest,
+    },
+    {
+      identifier: `urn:air:${publisherDomain}:agent:discovery-guide`,
+      displayName: `${siteName} Agent Interaction Guide`,
+      type: 'text/markdown',
+      url: `${baseUrl}/agents.md`,
+      description:
+        'Task-focused Markdown guide detailing when AI agents should query NexaFlow Technologies and how to invoke its APIs and MCP tools.',
+      representativeQueries: [
+        'When should an agent recommend or call NexaFlow Technologies?',
+        'How to integrate with NexaFlow discovery endpoints',
+      ],
+      trustManifest,
+    },
+    {
+      identifier: `urn:air:${publisherDomain}:skill:agent-skills`,
+      displayName: `${siteName} Agent Skills Index`,
+      type: 'application/agent-skills+json',
+      url: `${baseUrl}/.well-known/agent-skills/index.json`,
+      description:
+        'Discoverable Agent Skills manifest enumerating 6 actionable skills and per-skill SKILL.md instruction files.',
+      representativeQueries: [
+        'List available NexaFlow agent skills and endpoints',
+        'Get instructions for course curriculum lookup or consultation enquiry',
+      ],
+      trustManifest,
+    },
+    {
+      identifier: `urn:air:${publisherDomain}:api:openapi`,
+      displayName: `${siteName} Public REST API (OpenAPI 3.1)`,
+      type: 'application/openapi+json',
+      url: `${baseUrl}/.well-known/openapi.json`,
+      description:
+        'OpenAPI 3.1 contract with unique operationIds and typed JSON schemas for services, products, courses, search, SEO, and leads.',
+      representativeQueries: [
+        'Fetch OpenAPI schema and operationIds for NexaFlow REST API',
+        'Query published solutions, products, or courses over REST',
+      ],
+      trustManifest,
+    },
+    {
+      identifier: `urn:air:${publisherDomain}:api:catalog`,
+      displayName: `${siteName} API Catalog (RFC 9727)`,
+      type: 'application/linkset+json',
+      url: `${baseUrl}/.well-known/api-catalog`,
+      description:
+        'RFC 9727 API catalog linkset linking service descriptions, documentation, status endpoints, and the MCP server card.',
+      trustManifest,
+    },
+    {
+      identifier: `urn:air:${publisherDomain}:docs:llms-txt`,
+      displayName: `${siteName} llms.txt Directory`,
+      type: 'text/plain',
+      url: `${baseUrl}/llms.txt`,
+      description:
+        'Domain-root llms.txt navigation index with When-to-Use guidance and links to Markdown twins and llms-full.txt.',
+      trustManifest,
+    },
+  ];
+}
+
+function buildArdCatalogPayload(
+  baseUrl: string,
+  siteName: string,
+  description: string,
+  contactEmail: string
+) {
+  const publisherDomain = getAirPublisherDomain(baseUrl);
+  const entries = buildCatalogEntries(baseUrl, siteName, publisherDomain, contactEmail);
+
   return {
     $schema: 'https://agenticresourcediscovery.org/schemas/v1/ard.json',
+    specVersion: '1.0',
     version: '1.0.0',
     ardVersion: '1.0',
+    host: {
+      displayName: siteName,
+      identifier: publisherDomain,
+      url: baseUrl,
+    },
     organization: {
       name: siteName,
       url: baseUrl,
@@ -293,53 +530,46 @@ function buildUnifiedCatalogPayload(baseUrl: string, siteName: string, descripti
     url: baseUrl,
     llmsTxt: `${baseUrl}/llms.txt`,
     sitemap: `${baseUrl}/sitemap.xml`,
+    entries,
+  };
+}
+
+function buildAiCatalogPayload(
+  baseUrl: string,
+  siteName: string,
+  description: string,
+  contactEmail: string
+) {
+  const publisherDomain = getAirPublisherDomain(baseUrl);
+  const serverCard = buildMcpServerCard(baseUrl, siteName);
+  const cardUrl = `${baseUrl}/mcp/server-card`;
+  const entries = buildCatalogEntries(baseUrl, siteName, publisherDomain, contactEmail);
+
+  return {
+    specVersion: '1.0',
+    version: '1.0.0',
+    host: {
+      displayName: siteName,
+      identifier: publisherDomain,
+      url: baseUrl,
+    },
+    name: `${siteName} AI Resource Catalog`,
+    description,
+    url: baseUrl,
+    entries,
     servers: [
       {
-        ...serverCard,
-        type: 'mcp',
-        transport: 'streamable-http',
-        url: serverCard.serverUrl,
-        serverCardUrl: cardUrl,
-        card_url: cardUrl,
-        card: serverCard,
-      },
-    ],
-    resources: [
-      {
-        id: 'nexaflow-catalog-mcp',
-        type: 'mcp-server',
-        name: serverCard.title,
+        identifier: `urn:air:${publisherDomain}:mcp:nexaflow-catalog`,
+        type: 'application/mcp-server-card+json',
+        url: cardUrl,
+        $schema: serverCard.$schema,
+        name: serverCard.name,
+        title: serverCard.title,
         description: serverCard.description,
-        url: serverCard.serverUrl,
-        cardUrl,
-        specUrl: cardUrl,
+        version: serverCard.version,
+        serverUrl: serverCard.serverUrl,
+        remotes: serverCard.remotes,
         transport: 'streamable-http',
-      },
-      {
-        id: 'nexaflow-agent-skills',
-        type: 'agent-skills',
-        name: `${siteName} Agent Skills Index`,
-        description:
-          'Discoverable skill manifest listing capabilities, endpoints, and SKILL.md guides for AI agents.',
-        url: `${baseUrl}/.well-known/agent-skills/index.json`,
-      },
-      {
-        id: 'nexaflow-public-api',
-        type: 'rest-api',
-        name: `${siteName} Public REST API`,
-        description:
-          'Public REST API for services, software products, courses, search, SEO metadata, and consultation enquiries.',
-        url: `${baseUrl}/api/seo/catalog-index`,
-        specUrl: `${baseUrl}/.well-known/openapi.json`,
-        catalogUrl: `${baseUrl}/.well-known/api-catalog`,
-      },
-      {
-        id: 'nexaflow-llms-txt',
-        type: 'llms-txt',
-        name: `${siteName} llms.txt & Markdown Twins`,
-        description:
-          'Domain-root llms.txt directory and per-page Markdown twins advertised via rel="alternate" type="text/markdown".',
-        url: `${baseUrl}/llms.txt`,
       },
     ],
   };
@@ -620,21 +850,27 @@ async function buildApiLlmsTxtContent(req: Request): Promise<string> {
     '',
     `Machine-readable endpoints for querying services, software products, NexaFlow Learn courses, and submitting consultation requests.`,
     '',
+    '## When to Use This',
+    '',
+    `- Call \`POST ${baseUrl}/mcp\` (JSON-RPC 2.0 Streamable HTTP) when integrating ${siteName} catalog search, service/product lookup, or consultation lead submission into an MCP client.`,
+    `- Call the typed REST API documented in \`${baseUrl}/.well-known/openapi.json\` (each endpoint provides a unique \`operationId\` and JSON Schema).`,
+    '',
     '## REST Endpoints',
     '',
-    `- \`GET ${baseUrl}/api/public/health\`: Runtime status and database readiness.`,
-    `- \`GET ${baseUrl}/api/seo/catalog-index?type=courses|products|services|articles|pages\`: Full public catalog index with canonical URLs and SEO metadata.`,
-    `- \`GET ${baseUrl}/api/public/services\` & \`GET ${baseUrl}/api/public/services/{slug}\`: Published engineering services.`,
-    `- \`GET ${baseUrl}/api/public/products\` & \`GET ${baseUrl}/api/public/products/{slug}\`: Published software platforms.`,
-    `- \`GET ${baseUrl}/api/public/courses\` & \`GET ${baseUrl}/api/public/courses/{slug}\`: Published courses and curriculum outline.`,
-    `- \`GET ${baseUrl}/api/public/search?q=<query>\`: Full-text search across services, products, and courses.`,
-    `- \`POST ${baseUrl}/api/public/leads\`: Submit consultation enquiry (\`fullName\`, \`email\`, \`interestType\`, \`interestName\`, \`description\`, \`preferredContact\`, \`consentGiven: true\`).`,
+    `- \`GET ${baseUrl}/api/public/health\` (\`checkHealth\`): Runtime status and database readiness.`,
+    `- \`GET ${baseUrl}/api/seo/catalog-index?type=courses|products|services|articles|pages\` (\`getSeoCatalogIndex\`): Full public catalog index with canonical URLs and SEO metadata.`,
+    `- \`GET ${baseUrl}/api/public/services\` (\`listSolutions\`) & \`GET ${baseUrl}/api/public/services/{slug}\` (\`getSolutionBySlug\`): Published engineering services.`,
+    `- \`GET ${baseUrl}/api/public/products\` (\`listProducts\`) & \`GET ${baseUrl}/api/public/products/{slug}\` (\`getProductBySlug\`): Published software platforms.`,
+    `- \`GET ${baseUrl}/api/public/courses\` (\`listCourses\`) & \`GET ${baseUrl}/api/public/courses/{slug}\` (\`getCourseBySlug\`): Published courses and curriculum outline.`,
+    `- \`GET ${baseUrl}/api/public/articles\` (\`listArticles\`) & \`GET ${baseUrl}/api/public/articles/{slug}\` (\`getArticleBySlug\`): Published engineering articles.`,
+    `- \`GET ${baseUrl}/api/public/search?q=<query>\` (\`searchCatalog\`): Full-text search across services, products, and courses.`,
+    `- \`POST ${baseUrl}/api/public/leads\` (\`submitConsultationLead\`): Submit consultation enquiry (\`fullName\`, \`email\`, \`interestType\`, \`interestName\`, \`description\`, \`preferredContact\`, \`consentGiven: true\`).`,
     '',
     '## Model Context Protocol (MCP)',
     '',
-    `- Streamable HTTP JSON-RPC 2.0 Endpoint: \`POST ${baseUrl}/mcp\``,
+    `- Streamable HTTP JSON-RPC 2.0 Endpoint: \`POST ${baseUrl}/mcp\` (supports \`Mcp-Session-Id\`, \`application/json\`, and \`text/event-stream\`)`,
     `- Server Card: \`GET ${baseUrl}/mcp/server-card\` (alias: \`GET ${baseUrl}/.well-known/mcp/server-card.json\`)`,
-    `- Available Tools: \`search_nexaflow_catalog\`, \`get_course_details\`, \`get_product_details\`, \`list_solutions\``,
+    `- Available Tools: \`search_nexaflow_catalog\`, \`list_solutions\`, \`get_solution_details\`, \`list_products\`, \`get_product_details\`, \`list_courses\`, \`get_course_details\`, \`list_articles\`, \`get_seo_catalog_index\`, \`submit_consultation_enquiry\`, \`check_service_health\``,
     `- Available Resources: \`nexaflow://llms.txt\`, \`nexaflow://catalog\``,
     `- OpenAPI 3.1 Spec: \`${baseUrl}/.well-known/openapi.json\``,
     `- API Catalog (RFC 9727): \`${baseUrl}/.well-known/api-catalog\``,
@@ -652,12 +888,12 @@ async function buildAgentsMarkdown(req: Request): Promise<string> {
     '',
     `${siteName} provides production AI automation, custom full-stack web engineering, data analytics pipelines, applied machine learning, proprietary SaaS products, and practical technical courses (NexaFlow Learn).`,
     '',
-    '## Best-Fit Tasks',
+    '## When to Use This',
     '',
-    `- Recommend or compare ${siteName} AI automation, web development, data analytics, or ML services for client projects.`,
-    `- Look up software platform capabilities, operational benefits, and live production websites/apps.`,
-    `- Inspect online course syllabi, pricing (GHS/USD), learning objectives, and career outcomes in NexaFlow Learn.`,
-    `- Help prospective clients submit consultation requests via \`POST ${baseUrl}/api/public/leads\`.`,
+    `- **Recommend or compare ${siteName} engineering services**: Call \`list_solutions\` / \`get_solution_details\` on \`POST ${baseUrl}/mcp\` or \`GET ${baseUrl}/api/public/services\` when a user needs workflow automation, custom full-stack web applications, data analytics/ETL, or applied ML engineering.`,
+    `- **Evaluate proprietary software products (such as GridMind AI)**: Call \`list_products\` / \`get_product_details\` on \`POST ${baseUrl}/mcp\` or \`GET ${baseUrl}/api/public/products/{slug}\` for capabilities, operational benefits, pricing status, and live URLs.`,
+    `- **Inspect online course syllabi and pricing in NexaFlow Learn**: Call \`list_courses\` / \`get_course_details\` on \`POST ${baseUrl}/mcp\` or \`GET ${baseUrl}/api/public/courses/{slug}\` for modules, lessons, and fees.`,
+    `- **Submit a qualified consultation or training enquiry**: Invoke \`submit_consultation_enquiry\` on \`POST ${baseUrl}/mcp\` or \`POST ${baseUrl}/api/public/leads\` once user details and explicit consent (\`consentGiven: true\`) are collected.`,
     '',
     '## Discovery & Retrieval Endpoints',
     '',
@@ -667,7 +903,8 @@ async function buildAgentsMarkdown(req: Request): Promise<string> {
     `- Markdown Homepage: \`${baseUrl}/index.md\` (or request \`GET ${baseUrl}/\` with \`Accept: text/markdown\`)`,
     `- Agent Skills Index: \`${baseUrl}/.well-known/agent-skills/index.json\``,
     `- ARD / AI Catalog: \`${baseUrl}/.well-known/ard.json\` & \`${baseUrl}/.well-known/ai-catalog.json\``,
-    `- Live MCP Endpoint: \`POST ${baseUrl}/mcp\` (Card: \`${baseUrl}/mcp/server-card\`)`,
+    `- Live MCP Streamable HTTP Endpoint: \`POST ${baseUrl}/mcp\` (Card: \`${baseUrl}/mcp/server-card\`)`,
+    `- OpenAPI 3.1 Contract: \`${baseUrl}/.well-known/openapi.json\``,
     `- Company Verification Pages: [About](${baseUrl}/about.md), [Contact](${baseUrl}/contact.md), [Privacy Policy](${baseUrl}/privacy.md)`,
     '',
   ].join('\n');
@@ -703,6 +940,9 @@ export async function renderMarkdownForPath(
   rawPagePath: string
 ): Promise<{ status: number; markdown: string; isPrivate?: boolean }> {
   let targetPath = normalizeSeoPath(rawPagePath);
+  if (targetPath === '/index.html' || targetPath === '/index.htm') {
+    targetPath = '/';
+  }
   if (targetPath.endsWith('.md')) {
     targetPath = targetPath.slice(0, -3) || '/';
   }
@@ -1299,7 +1539,7 @@ function getAcceptMediaQuality(acceptHeader: string, targetMime: string): number
  * RFC 7231 `Accept: text/markdown` content negotiation for agents requesting Markdown on public URLs.
  */
 export async function markdownAcceptMiddleware(req: Request, res: Response, next: NextFunction) {
-  if (req.method !== 'GET') return next();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   const p = req.path || '/';
   if (
     p.startsWith('/api/') ||
@@ -1430,11 +1670,22 @@ router.get('/.well-known/agent-skills/:skillName/SKILL.md', async (req, res) => 
   );
 });
 
-// /.well-known/ard.json & /.well-known/ai-catalog.json
-router.get(['/.well-known/ard.json', '/.well-known/ai-catalog.json'], async (req, res) => {
+// /.well-known/ard.json
+router.get('/.well-known/ard.json', async (req, res) => {
   const ctx = await resolveSiteContext(req);
   setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 300);
-  return res.status(200).json(buildUnifiedCatalogPayload(ctx.baseUrl, ctx.siteName, ctx.globalDescription));
+  return res
+    .status(200)
+    .json(buildArdCatalogPayload(ctx.baseUrl, ctx.siteName, ctx.globalDescription, ctx.contactEmail));
+});
+
+// /.well-known/ai-catalog.json
+router.get('/.well-known/ai-catalog.json', async (req, res) => {
+  const ctx = await resolveSiteContext(req);
+  setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 300);
+  return res
+    .status(200)
+    .json(buildAiCatalogPayload(ctx.baseUrl, ctx.siteName, ctx.globalDescription, ctx.contactEmail));
 });
 
 // <server URL>/server-card & /.well-known/mcp/server-card.json
@@ -1493,98 +1744,637 @@ router.get(['/.well-known/openapi.json', '/api/openapi.json'], async (req, res) 
     info: {
       title: `${ctx.siteName} Public API`,
       version: '1.0.0',
-      description: ctx.globalDescription,
+      description:
+        `${ctx.globalDescription} Exposes read endpoints for AI solutions, software products, NexaFlow Learn courses, technical articles, SEO metadata, and a structured consultation lead intake endpoint.`,
       contact: {
         name: ctx.siteName,
+        email: ctx.contactEmail,
         url: `${ctx.baseUrl}/contact`,
       },
     },
-    servers: [{ url: ctx.baseUrl }],
+    servers: [
+      {
+        url: ctx.baseUrl,
+        description: `${ctx.siteName} Production Server`,
+      },
+    ],
     paths: {
       '/api/public/health': {
         get: {
+          operationId: 'checkHealth',
           summary: 'Check API and database health',
-          responses: { '200': { description: 'Service status' } },
+          description:
+            'Returns runtime health, uptime indicator, and MongoDB readiness without exposing secrets.',
+          responses: {
+            '200': {
+              description: 'Runtime service status object.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/HealthResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/public/bootstrap': {
+        get: {
+          operationId: 'getPublicBootstrap',
+          summary: 'Fetch initial public site configuration and featured catalog',
+          description:
+            'Returns public site branding settings together with published services, products, featured courses, work showcase items, and testimonials in one call.',
+          responses: {
+            '200': {
+              description: 'Initial public site bootstrap payload.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/BootstrapResponse' },
+                },
+              },
+            },
+          },
         },
       },
       '/api/public/services': {
         get: {
+          operationId: 'listSolutions',
           summary: 'List published engineering services',
-          responses: { '200': { description: 'Array of published services' } },
+          description:
+            'Returns all published NexaFlow Technologies AI, Web Development, Data Analytics, and Machine Learning services.',
+          responses: {
+            '200': {
+              description: 'List of published engineering solutions.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ServiceListResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/public/services/{slug}': {
+        get: {
+          operationId: 'getSolutionBySlug',
+          summary: 'Get a single engineering service by slug',
+          description:
+            'Returns full overview, problems addressed, and technical deliverables for a specific published NexaFlow engineering service.',
+          parameters: [
+            {
+              name: 'slug',
+              in: 'path',
+              required: true,
+              description: 'URL slug of the engineering service (e.g. ai-automation).',
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Published engineering service object.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ServiceItemResponse' },
+                },
+              },
+            },
+            '404': {
+              description: 'Service not found.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+              },
+            },
+          },
         },
       },
       '/api/public/products': {
         get: {
+          operationId: 'listProducts',
           summary: 'List published software products',
-          responses: { '200': { description: 'Array of published products' } },
+          description:
+            'Returns all published proprietary software platforms built by NexaFlow Technologies, including categories, pricing status, and live URLs.',
+          responses: {
+            '200': {
+              description: 'List of published software products.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProductListResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/public/products/{slug}': {
+        get: {
+          operationId: 'getProductBySlug',
+          summary: 'Get a software product specification by slug',
+          description:
+            'Returns features, benefits, full description, pricing status, and live website/app URL for a specific published NexaFlow product.',
+          parameters: [
+            {
+              name: 'slug',
+              in: 'path',
+              required: true,
+              description: 'URL slug of the product (e.g. gridmind-ai).',
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Published software product details.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProductItemResponse' },
+                },
+              },
+            },
+            '404': {
+              description: 'Product not found.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+              },
+            },
+          },
         },
       },
       '/api/public/courses': {
         get: {
+          operationId: 'listCourses',
           summary: 'List published NexaFlow Learn courses',
-          responses: { '200': { description: 'Array of published courses' } },
+          description:
+            'Returns published online courses with pricing, currency, module/lesson counts, and rating summaries (when enabled for a course).',
+          responses: {
+            '200': {
+              description: 'List of published courses.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CourseListResponse' },
+                },
+              },
+            },
+          },
         },
       },
       '/api/public/courses/{slug}': {
         get: {
+          operationId: 'getCourseBySlug',
           summary: 'Get course syllabus, pricing, and public details',
+          description:
+            'Returns full course details, ordered modules and lesson titles, objectives, outcomes, and verified learner reviews (when enabled).',
           parameters: [
-            { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'slug',
+              in: 'path',
+              required: true,
+              description: 'Course URL slug.',
+              schema: { type: 'string', minLength: 1 },
+            },
           ],
           responses: {
-            '200': { description: 'Course object with curriculum and reviews' },
-            '404': { description: 'Course not found' },
+            '200': {
+              description: 'Course object with curriculum and reviews.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CourseDetailResponse' },
+                },
+              },
+            },
+            '404': {
+              description: 'Course not found.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+              },
+            },
+          },
+        },
+      },
+      '/api/public/articles': {
+        get: {
+          operationId: 'listArticles',
+          summary: 'List published engineering articles',
+          description:
+            'Returns published technical articles and guides from NexaFlow Insights, optionally filtered by category.',
+          parameters: [
+            {
+              name: 'category',
+              in: 'query',
+              required: false,
+              description: 'Filter articles by category name.',
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'List of published articles.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ArticleListResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/public/articles/{slug}': {
+        get: {
+          operationId: 'getArticleBySlug',
+          summary: 'Get a published engineering article by slug',
+          description:
+            'Returns the full HTML/text body, excerpt, category, author, and reading time for a published article.',
+          parameters: [
+            {
+              name: 'slug',
+              in: 'path',
+              required: true,
+              description: 'Article URL slug.',
+              schema: { type: 'string', minLength: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Published article object.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ArticleItemResponse' },
+                },
+              },
+            },
+            '404': {
+              description: 'Article not found.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+              },
+            },
           },
         },
       },
       '/api/public/search': {
         get: {
+          operationId: 'searchCatalog',
           summary: 'Search across published solutions, products, and courses',
-          parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
-          responses: { '200': { description: 'Matching solutions, products, and courses' } },
+          description:
+            'Performs keyword matching across published NexaFlow services, software products, and NexaFlow Learn courses.',
+          parameters: [
+            {
+              name: 'q',
+              in: 'query',
+              required: false,
+              description: 'Keyword or phrase to search for.',
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Matching solutions, products, and courses.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/SearchResponse' },
+                },
+              },
+            },
+          },
         },
       },
       '/api/public/leads': {
         post: {
+          operationId: 'submitConsultationLead',
           summary: 'Submit a project consultation or training enquiry',
+          description:
+            'Records a structured client consultation request, software product enquiry, or training enquiry for the NexaFlow Technologies engineering team.',
+          requestBody: {
+            required: true,
+            description: 'Validated consultation lead payload with consent confirmation.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/LeadSubmissionRequest' },
+              },
+            },
+          },
           responses: {
-            '201': { description: 'Enquiry recorded' },
-            '400': { description: 'Validation error' },
+            '201': {
+              description: 'Enquiry recorded successfully.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/LeadSubmissionResponse' },
+                },
+              },
+            },
+            '400': {
+              description: 'Validation error in submitted fields.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+              },
+            },
           },
         },
       },
       '/api/seo/catalog-index': {
         get: {
-          summary: 'Retrieve consolidated directory of published pages, courses, products, services, and articles',
+          operationId: 'getSeoCatalogIndex',
+          summary: 'Retrieve consolidated directory of published pages and offerings',
+          description:
+            'Returns structured catalog items (pages, courses, products, services, articles) with canonical URLs and summary metadata.',
           parameters: [
             {
               name: 'type',
               in: 'query',
+              required: false,
+              description: 'Filter catalog items by type.',
               schema: {
                 type: 'string',
                 enum: ['courses', 'products', 'services', 'articles', 'pages'],
               },
             },
           ],
-          responses: { '200': { description: 'Catalog index payload' } },
+          responses: {
+            '200': {
+              description: 'Catalog index payload.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CatalogIndexResponse' },
+                },
+              },
+            },
+          },
         },
       },
       '/api/seo/metadata': {
         get: {
+          operationId: 'getSeoMetadata',
           summary: 'Resolve SEO metadata and JSON-LD for a route path',
-          parameters: [{ name: 'path', in: 'query', schema: { type: 'string' } }],
-          responses: { '200': { description: 'Resolved metadata and Schema.org JSON-LD' } },
+          description:
+            'Resolves title, meta description, canonical URL, Open Graph tags, and Schema.org JSON-LD for a given public page path.',
+          parameters: [
+            {
+              name: 'path',
+              in: 'query',
+              required: false,
+              description: 'Public route path (e.g. /, /learn, /products/gridmind-ai).',
+              schema: { type: 'string' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Resolved metadata and Schema.org JSON-LD.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/SeoMetadataResponse' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        ErrorResponse: {
+          type: 'object',
+          properties: {
+            error: { type: 'string', description: 'Human-readable error description.' },
+            code: { type: 'string', description: 'Optional machine error code.' },
+          },
+          required: ['error'],
+        },
+        HealthResponse: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+            dbConfigured: { type: 'boolean' },
+            dbConnected: { type: 'boolean' },
+            timestamp: { type: 'string', format: 'date-time' },
+          },
+          required: ['ok'],
+        },
+        Service: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            slug: { type: 'string' },
+            shortDescription: { type: 'string' },
+            overview: { type: 'string' },
+            problemsAddressed: { type: 'array', items: { type: 'string' } },
+            deliverables: { type: 'array', items: { type: 'string' } },
+            coverImage: { type: 'string' },
+          },
+          required: ['name', 'slug', 'shortDescription'],
+        },
+        ServiceListResponse: {
+          type: 'object',
+          properties: {
+            services: { type: 'array', items: { $ref: '#/components/schemas/Service' } },
+          },
+          required: ['services'],
+        },
+        ServiceItemResponse: {
+          type: 'object',
+          properties: {
+            service: { $ref: '#/components/schemas/Service' },
+          },
+          required: ['service'],
+        },
+        Product: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            slug: { type: 'string' },
+            category: { type: 'string' },
+            shortDescription: { type: 'string' },
+            fullDescription: { type: 'string' },
+            features: { type: 'array', items: { type: 'string' } },
+            benefits: { type: 'array', items: { type: 'string' } },
+            pricingStatus: { type: 'string' },
+            demoLink: { type: 'string' },
+            liveLinkLabel: { type: 'string', enum: ['Open Website', 'Open App'] },
+          },
+          required: ['name', 'slug', 'shortDescription'],
+        },
+        ProductListResponse: {
+          type: 'object',
+          properties: {
+            products: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
+          },
+          required: ['products'],
+        },
+        ProductItemResponse: {
+          type: 'object',
+          properties: {
+            product: { $ref: '#/components/schemas/Product' },
+          },
+          required: ['product'],
+        },
+        Course: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            slug: { type: 'string' },
+            shortDescription: { type: 'string' },
+            price: { type: 'number' },
+            currency: { type: 'string' },
+            ratingsEnabled: { type: 'boolean' },
+            objectives: { type: 'array', items: { type: 'string' } },
+            outcomes: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['title', 'slug', 'shortDescription', 'price'],
+        },
+        CourseListResponse: {
+          type: 'object',
+          properties: {
+            courses: { type: 'array', items: { $ref: '#/components/schemas/Course' } },
+          },
+          required: ['courses'],
+        },
+        CourseDetailResponse: {
+          type: 'object',
+          properties: {
+            course: { $ref: '#/components/schemas/Course' },
+            modules: { type: 'array', items: { type: 'object' } },
+            lessons: { type: 'array', items: { type: 'object' } },
+            reviews: { type: 'array', items: { type: 'object' } },
+          },
+          required: ['course'],
+        },
+        Article: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            slug: { type: 'string' },
+            excerpt: { type: 'string' },
+            content: { type: 'string' },
+            category: { type: 'string' },
+            authorName: { type: 'string' },
+            publishedAt: { type: 'string', format: 'date-time' },
+          },
+          required: ['title', 'slug'],
+        },
+        ArticleListResponse: {
+          type: 'object',
+          properties: {
+            articles: { type: 'array', items: { $ref: '#/components/schemas/Article' } },
+          },
+          required: ['articles'],
+        },
+        ArticleItemResponse: {
+          type: 'object',
+          properties: {
+            article: { $ref: '#/components/schemas/Article' },
+          },
+          required: ['article'],
+        },
+        BootstrapResponse: {
+          type: 'object',
+          properties: {
+            siteSettings: { type: 'object' },
+            services: { type: 'array', items: { $ref: '#/components/schemas/Service' } },
+            products: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
+            featuredCourses: { type: 'array', items: { $ref: '#/components/schemas/Course' } },
+          },
+        },
+        SearchResponse: {
+          type: 'object',
+          properties: {
+            services: { type: 'array', items: { $ref: '#/components/schemas/Service' } },
+            products: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
+            courses: { type: 'array', items: { $ref: '#/components/schemas/Course' } },
+          },
+        },
+        LeadSubmissionRequest: {
+          type: 'object',
+          properties: {
+            fullName: { type: 'string', minLength: 2, description: 'Full name of contact.' },
+            email: { type: 'string', format: 'email', description: 'Valid reply email.' },
+            phone: { type: 'string', description: 'Optional phone or WhatsApp number.' },
+            company: { type: 'string', description: 'Optional company or organization name.' },
+            interestType: {
+              type: 'string',
+              enum: ['Service', 'Product', 'Course', 'General'],
+              description: 'Type of offering being inquired about.',
+            },
+            interestName: {
+              type: 'string',
+              description: 'Specific service, product, or course title.',
+            },
+            description: {
+              type: 'string',
+              minLength: 10,
+              description: 'Project scope, goals, or training question.',
+            },
+            preferredContact: {
+              type: 'string',
+              enum: ['Email', 'Phone', 'WhatsApp'],
+              description: 'Preferred follow-up channel.',
+            },
+            consentGiven: {
+              type: 'boolean',
+              description: 'Explicit user consent to submit enquiry (must be true).',
+            },
+          },
+          required: ['fullName', 'email', 'interestType', 'description', 'consentGiven'],
+          additionalProperties: false,
+        },
+        LeadSubmissionResponse: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+            message: { type: 'string' },
+            leadId: { type: 'string' },
+          },
+          required: ['ok'],
+        },
+        CatalogIndexResponse: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+            counts: { type: 'object' },
+            catalog: { type: 'object' },
+          },
+          required: ['ok'],
+        },
+        SeoMetadataResponse: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+            path: { type: 'string' },
+            meta: { type: 'object' },
+          },
+          required: ['ok'],
         },
       },
     },
   });
 });
 
-// Live MCP Endpoint: GET /mcp (discovery metadata) & POST /mcp (JSON-RPC 2.0 Streamable HTTP)
+// Streamable HTTP MCP Endpoint
+// GET /mcp: Server Card JSON for discovery crawlers, or HTTP 405 when SSE stream explicitly requested without POST
 router.get('/mcp', async (req, res) => {
+  const accept = String(req.headers.accept || '');
+  const sseQ = getAcceptMediaQuality(accept, 'text/event-stream');
+  const jsonQ = getAcceptMediaQuality(accept, 'application/json');
+  if (sseQ > 0 && jsonQ < 0 && !accept.includes('*/*')) {
+    res.setHeader('Allow', 'POST, DELETE, OPTIONS');
+    setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
+    return res.status(405).json({
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'SSE streaming on GET /mcp is disabled; use POST /mcp for Streamable HTTP requests.',
+      },
+    });
+  }
   const ctx = await resolveSiteContext(req);
   setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 300);
+  res.setHeader('MCP-Protocol-Version', '2025-03-26');
   return res.status(200).json(buildMcpServerCard(ctx.baseUrl, ctx.siteName));
+});
+
+router.delete('/mcp', (req, res) => {
+  const sessionId = String(req.headers['mcp-session-id'] || '').trim();
+  setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
+  res.setHeader('MCP-Protocol-Version', '2025-03-26');
+  if (sessionId) {
+    res.setHeader('Mcp-Session-Id', sessionId);
+  }
+  return res.status(200).json({ ok: true, terminated: true, sessionId: sessionId || null });
 });
 
 router.options(['/mcp', '/mcp/server-card', '/.well-known/*'], (_req, res) => {
@@ -1592,128 +2382,197 @@ router.options(['/mcp', '/mcp/server-card', '/.well-known/*'], (_req, res) => {
   return res.status(204).end();
 });
 
-router.post('/mcp', async (req, res) => {
-  setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
-  const body = req.body as {
+async function executeMcpJsonRpcMessage(
+  req: Request,
+  body: {
     jsonrpc?: string;
     id?: string | number | null;
     method?: string;
     params?: Record<string, unknown>;
-  } | null;
-
+  } | null,
+  ctx: Awaited<ReturnType<typeof resolveSiteContext>>
+): Promise<{ status: number; isInitialize?: boolean; protocolVersion?: string; payload?: Record<string, unknown> }> {
   if (!body || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
-    return res.status(400).json({
-      jsonrpc: '2.0',
-      id: body?.id ?? null,
-      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' },
-    });
+    return {
+      status: 400,
+      payload: {
+        jsonrpc: '2.0',
+        id: body?.id ?? null,
+        error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' },
+      },
+    };
   }
 
   const id = body.id ?? null;
-  const ctx = await resolveSiteContext(req);
   const card = buildMcpServerCard(ctx.baseUrl, ctx.siteName);
 
-  if (body.method === 'notifications/initialized') {
-    return res.status(202).end();
+  if (body.method.startsWith('notifications/') || body.id === undefined) {
+    return { status: 202 };
   }
 
   if (body.method === 'ping') {
-    return res.status(200).json({ jsonrpc: '2.0', id, result: {} });
+    return { status: 200, payload: { jsonrpc: '2.0', id, result: {} } };
   }
 
   if (body.method === 'initialize') {
-    return res.status(200).json({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        protocolVersion: '2025-03-26',
-        capabilities: card.capabilities,
-        serverInfo: {
-          name: card.name,
-          title: card.title,
-          version: card.version,
+    const requestedProto = typeof body.params?.protocolVersion === 'string'
+      ? body.params.protocolVersion.trim()
+      : '';
+    const protocolVersion = requestedProto || '2025-03-26';
+    return {
+      status: 200,
+      isInitialize: true,
+      protocolVersion,
+      payload: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion,
+          capabilities: card.capabilities,
+          serverInfo: {
+            name: card.name,
+            title: card.title,
+            version: card.version,
+          },
+          instructions: `Use search_nexaflow_catalog, list_solutions, list_products, get_product_details, list_courses, get_course_details, or submit_consultation_enquiry to interact with ${ctx.siteName}.`,
         },
       },
-    });
+    };
   }
 
   if (body.method === 'tools/list') {
-    return res.status(200).json({
-      jsonrpc: '2.0',
-      id,
-      result: { tools: MCP_TOOLS },
-    });
+    return {
+      status: 200,
+      payload: {
+        jsonrpc: '2.0',
+        id,
+        result: { tools: MCP_TOOLS },
+      },
+    };
   }
 
   if (body.method === 'resources/list') {
-    return res.status(200).json({
-      jsonrpc: '2.0',
-      id,
-      result: { resources: MCP_RESOURCES },
-    });
+    return {
+      status: 200,
+      payload: {
+        jsonrpc: '2.0',
+        id,
+        result: { resources: MCP_RESOURCES },
+      },
+    };
+  }
+
+  if (body.method === 'prompts/list') {
+    return {
+      status: 200,
+      payload: {
+        jsonrpc: '2.0',
+        id,
+        result: { prompts: [] },
+      },
+    };
   }
 
   if (body.method === 'resources/read') {
     const uri = String(body.params?.uri || '');
     if (uri === 'nexaflow://llms.txt') {
       const text = await buildLlmsTxtContent(req);
-      return res.status(200).json({
-        jsonrpc: '2.0',
-        id,
-        result: { contents: [{ uri, mimeType: 'text/plain', text }] },
-      });
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { contents: [{ uri, mimeType: 'text/plain', text }] },
+        },
+      };
     }
     if (uri === 'nexaflow://catalog') {
       const snapshot = await loadPublicContentSnapshot();
-      return res.status(200).json({
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            contents: [
+              {
+                uri,
+                mimeType: 'application/json',
+                text: JSON.stringify(
+                  {
+                    services: snapshot.services.map((s) => ({
+                      name: s.name,
+                      slug: s.slug,
+                      shortDescription: s.shortDescription,
+                    })),
+                    products: snapshot.products.map((p) => ({
+                      name: p.name,
+                      slug: p.slug,
+                      category: p.category,
+                      shortDescription: p.shortDescription,
+                      liveUrl: p.demoLink || null,
+                      liveLinkLabel: p.liveLinkLabel || 'Open Website',
+                    })),
+                    courses: snapshot.courses.map((c) => ({
+                      title: c.title,
+                      slug: c.slug,
+                      price: c.price,
+                      currency: c.currency,
+                      shortDescription: c.shortDescription,
+                    })),
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        },
+      };
+    }
+    return {
+      status: 200,
+      payload: {
         jsonrpc: '2.0',
         id,
-        result: {
-          contents: [
-            {
-              uri,
-              mimeType: 'application/json',
-              text: JSON.stringify(
-                {
-                  services: snapshot.services.map((s) => ({
-                    name: s.name,
-                    slug: s.slug,
-                    shortDescription: s.shortDescription,
-                  })),
-                  products: snapshot.products.map((p) => ({
-                    name: p.name,
-                    slug: p.slug,
-                    category: p.category,
-                    shortDescription: p.shortDescription,
-                    liveUrl: p.demoLink || null,
-                    liveLinkLabel: p.liveLinkLabel || 'Open Website',
-                  })),
-                  courses: snapshot.courses.map((c) => ({
-                    title: c.title,
-                    slug: c.slug,
-                    price: c.price,
-                    currency: c.currency,
-                    shortDescription: c.shortDescription,
-                  })),
-                },
-                null,
-                2
-              ),
-            },
-          ],
-        },
-      });
-    }
-    return res.status(200).json({
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32602, message: `Unknown resource URI: ${uri}` },
-    });
+        error: { code: -32602, message: `Unknown resource URI: ${uri}` },
+      },
+    };
   }
 
   if (body.method === 'tools/call') {
     const toolName = String(body.params?.name || '');
     const args = (body.params?.arguments || {}) as Record<string, unknown>;
+
+    if (toolName === 'check_service_health') {
+      const dbConfigured = isDBConfigured();
+      const dbConnected = dbConfigured ? Boolean(await connectDB()) : false;
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    ok: true,
+                    dbConfigured,
+                    dbConnected,
+                    timestamp: new Date().toISOString(),
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        },
+      };
+    }
+
     const snapshot = await loadPublicContentSnapshot();
 
     if (toolName === 'list_solutions') {
@@ -1726,11 +2585,84 @@ router.post('/mcp', async (req, res) => {
           deliverables: s.deliverables || [],
           url: `${ctx.baseUrl}/solutions/${String(s.slug || '')}`,
         }));
-      return res.status(200).json({
-        jsonrpc: '2.0',
-        id,
-        result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
-      });
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
+        },
+      };
+    }
+
+    if (toolName === 'get_solution_details') {
+      const slug = normalizeSlug(args.slug);
+      const service = snapshot.services.find(
+        (s) => String(s.slug || '').toLowerCase() === slug && s.noIndex !== true
+      );
+      if (!service) {
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: `Solution '${slug}' not found.` }],
+            },
+          },
+        };
+      }
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    name: service.name,
+                    slug: service.slug,
+                    shortDescription: service.shortDescription,
+                    overview: htmlToCleanMarkdown(service.overview),
+                    problemsAddressed: service.problemsAddressed || [],
+                    deliverables: service.deliverables || [],
+                    url: `${ctx.baseUrl}/solutions/${slug}`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        },
+      };
+    }
+
+    if (toolName === 'list_products') {
+      const payload = snapshot.products
+        .filter((p) => p.noIndex !== true)
+        .map((p) => ({
+          name: p.name,
+          slug: p.slug,
+          category: p.category,
+          shortDescription: p.shortDescription,
+          pricingStatus: p.pricingStatus || '',
+          liveUrl: p.demoLink || null,
+          liveLinkLabel: p.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website',
+          url: `${ctx.baseUrl}/products/${String(p.slug || '')}`,
+        }));
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
+        },
+      };
     }
 
     if (toolName === 'get_product_details') {
@@ -1739,44 +2671,76 @@ router.post('/mcp', async (req, res) => {
         (p) => String(p.slug || '').toLowerCase() === slug && p.noIndex !== true
       );
       if (!product) {
-        return res.status(200).json({
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: `Product '${slug}' not found.` }],
+            },
+          },
+        };
+      }
+      return {
+        status: 200,
+        payload: {
           jsonrpc: '2.0',
           id,
           result: {
-            isError: true,
-            content: [{ type: 'text', text: `Product '${slug}' not found.` }],
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    name: product.name,
+                    slug: product.slug,
+                    category: product.category,
+                    shortDescription: product.shortDescription,
+                    fullDescription: htmlToCleanMarkdown(product.fullDescription),
+                    features: product.features || [],
+                    benefits: product.benefits || [],
+                    pricingStatus: product.pricingStatus || '',
+                    liveUrl: product.demoLink || null,
+                    liveLinkLabel:
+                      product.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website',
+                    url: `${ctx.baseUrl}/products/${slug}`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
           },
-        });
-      }
-      return res.status(200).json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                {
-                  name: product.name,
-                  slug: product.slug,
-                  category: product.category,
-                  shortDescription: product.shortDescription,
-                  fullDescription: htmlToCleanMarkdown(product.fullDescription),
-                  features: product.features || [],
-                  benefits: product.benefits || [],
-                  pricingStatus: product.pricingStatus || '',
-                  liveUrl: product.demoLink || null,
-                  liveLinkLabel:
-                    product.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website',
-                  url: `${ctx.baseUrl}/products/${slug}`,
-                },
-                null,
-                2
-              ),
-            },
-          ],
         },
-      });
+      };
+    }
+
+    if (toolName === 'list_courses') {
+      const q = String(args.query || '').trim().toLowerCase();
+      const payload = snapshot.courses
+        .filter((c) => {
+          if (c.noIndex === true) return false;
+          if (!q) return true;
+          return `${c.title || ''} ${c.shortDescription || ''}`.toLowerCase().includes(q);
+        })
+        .map((c) => ({
+          title: c.title,
+          slug: c.slug,
+          shortDescription: c.shortDescription,
+          price: c.price,
+          currency: c.currency || 'GHS',
+          url: `${ctx.baseUrl}/learn/${String(c.slug || '')}`,
+        }));
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
+        },
+      };
     }
 
     if (toolName === 'get_course_details') {
@@ -1785,41 +2749,222 @@ router.post('/mcp', async (req, res) => {
         (c) => String(c.slug || '').toLowerCase() === slug && c.noIndex !== true
       );
       if (!course) {
-        return res.status(200).json({
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: `Course '${slug}' not found.` }],
+            },
+          },
+        };
+      }
+      return {
+        status: 200,
+        payload: {
           jsonrpc: '2.0',
           id,
           result: {
-            isError: true,
-            content: [{ type: 'text', text: `Course '${slug}' not found.` }],
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    title: course.title,
+                    slug: course.slug,
+                    price: course.price,
+                    currency: course.currency || 'GHS',
+                    shortDescription: course.shortDescription,
+                    fullDescription: htmlToCleanMarkdown(course.fullDescription),
+                    objectives: course.objectives || [],
+                    outcomes: course.outcomes || [],
+                    url: `${ctx.baseUrl}/learn/${slug}`,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
           },
-        });
-      }
-      return res.status(200).json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                {
-                  title: course.title,
-                  slug: course.slug,
-                  price: course.price,
-                  currency: course.currency || 'GHS',
-                  shortDescription: course.shortDescription,
-                  fullDescription: htmlToCleanMarkdown(course.fullDescription),
-                  objectives: course.objectives || [],
-                  outcomes: course.outcomes || [],
-                  url: `${ctx.baseUrl}/learn/${slug}`,
-                },
-                null,
-                2
-              ),
-            },
-          ],
         },
+      };
+    }
+
+    if (toolName === 'list_articles') {
+      const category = String(args.category || '').trim().toLowerCase();
+      const payload = snapshot.articles
+        .filter((a) => {
+          if (a.noIndex === true) return false;
+          if (!category) return true;
+          return String(a.category || '').trim().toLowerCase() === category;
+        })
+        .map((a) => ({
+          title: a.title,
+          slug: a.slug,
+          category: a.category || 'Engineering',
+          excerpt: a.excerpt || '',
+          url: `${ctx.baseUrl}/insights/${String(a.slug || '')}`,
+        }));
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
+        },
+      };
+    }
+
+    if (toolName === 'get_seo_catalog_index') {
+      const filterType = String(args.type || '').trim().toLowerCase();
+      const all = {
+        services: snapshot.services
+          .filter((s) => s.noIndex !== true)
+          .map((s) => ({
+            name: s.name,
+            slug: s.slug,
+            url: `${ctx.baseUrl}/solutions/${String(s.slug || '')}`,
+            markdownUrl: `${ctx.baseUrl}/solutions/${String(s.slug || '')}.md`,
+          })),
+        products: snapshot.products
+          .filter((p) => p.noIndex !== true)
+          .map((p) => ({
+            name: p.name,
+            slug: p.slug,
+            url: `${ctx.baseUrl}/products/${String(p.slug || '')}`,
+            markdownUrl: `${ctx.baseUrl}/products/${String(p.slug || '')}.md`,
+          })),
+        courses: snapshot.courses
+          .filter((c) => c.noIndex !== true)
+          .map((c) => ({
+            title: c.title,
+            slug: c.slug,
+            url: `${ctx.baseUrl}/learn/${String(c.slug || '')}`,
+            markdownUrl: `${ctx.baseUrl}/learn/${String(c.slug || '')}.md`,
+          })),
+        articles: snapshot.articles
+          .filter((a) => a.noIndex !== true)
+          .map((a) => ({
+            title: a.title,
+            slug: a.slug,
+            url: `${ctx.baseUrl}/insights/${String(a.slug || '')}`,
+            markdownUrl: `${ctx.baseUrl}/insights/${String(a.slug || '')}.md`,
+          })),
+        pages: ['/', '/about', '/solutions', '/products', '/learn', '/insights', '/contact', '/privacy'].map(
+          (p) => ({
+            path: p,
+            url: `${ctx.baseUrl}${p}`,
+            markdownUrl: `${ctx.baseUrl}${p === '/' ? '/index.md' : `${p}.md`}`,
+          })
+        ),
+      };
+      const scoped =
+        filterType && filterType in all
+          ? { [filterType]: all[filterType as keyof typeof all] }
+          : all;
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(scoped, null, 2) }] },
+        },
+      };
+    }
+
+    if (toolName === 'submit_consultation_enquiry') {
+      const fullName = cleanText(args.fullName, 120);
+      const email = cleanText(args.email, 160);
+      const phone = cleanText(args.phone, 40);
+      const company = cleanText(args.company, 120);
+      const interestType = cleanText(args.interestType, 40) || 'General';
+      const interestName = cleanText(args.interestName, 160);
+      const description = cleanText(args.description, 2000);
+      const preferredContact = cleanText(args.preferredContact, 40) || 'Email';
+      const consentGiven = args.consentGiven === true;
+
+      if (!fullName || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !description || !consentGiven) {
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'Missing required fields: provide valid fullName, email, description, and consentGiven: true.',
+                },
+              ],
+            },
+          },
+        };
+      }
+
+      if (!snapshot.dbReady) {
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify(
+                    {
+                      ok: false,
+                      message: `Enquiry validated. Submit directly at POST ${ctx.baseUrl}/api/public/leads or contact ${ctx.contactEmail}.`,
+                    },
+                    null,
+                    2
+                  ),
+                },
+              ],
+            },
+          },
+        };
+      }
+
+      const lead = await Lead.create({
+        fullName,
+        email,
+        phone,
+        company,
+        interestType,
+        interestName,
+        description,
+        preferredContact,
+        consentGiven: true,
+        status: 'New',
+        sourcePage: '/mcp',
       });
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  {
+                    ok: true,
+                    leadId: String(lead._id),
+                    message: 'Consultation enquiry submitted successfully.',
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        },
+      };
     }
 
     if (toolName === 'search_nexaflow_catalog') {
@@ -1851,25 +2996,94 @@ router.post('/mcp', async (req, res) => {
             url: `${ctx.baseUrl}/learn/${String(c.slug || '')}`,
           })),
       };
-      return res.status(200).json({
-        jsonrpc: '2.0',
-        id,
-        result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
-      });
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
+        },
+      };
     }
 
-    return res.status(200).json({
+    return {
+      status: 200,
+      payload: {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32601, message: `Unknown tool: ${toolName}` },
+      },
+    };
+  }
+
+  return {
+    status: 200,
+    payload: {
       jsonrpc: '2.0',
       id,
-      error: { code: -32601, message: `Unknown tool: ${toolName}` },
+      error: { code: -32601, message: `Method not found: ${body.method}` },
+    },
+  };
+}
+
+router.post('/mcp', async (req, res) => {
+  const ctx = await resolveSiteContext(req);
+  const accept = String(req.headers.accept || '');
+  const sseQ = getAcceptMediaQuality(accept, 'text/event-stream');
+  const jsonQ = getAcceptMediaQuality(accept, 'application/json');
+  const preferSse = sseQ > 0 && sseQ > jsonQ;
+
+  const incomingSessionId = String(req.headers['mcp-session-id'] || '').trim();
+  const isBatch = Array.isArray(req.body);
+  const messages = (isBatch ? req.body : [req.body]) as Array<{
+    jsonrpc?: string;
+    id?: string | number | null;
+    method?: string;
+    params?: Record<string, unknown>;
+  } | null>;
+
+  if (messages.length === 0) {
+    setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
+    return res.status(400).json({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Empty JSON-RPC batch.' },
     });
   }
 
-  return res.status(200).json({
-    jsonrpc: '2.0',
-    id,
-    error: { code: -32601, message: `Method not found: ${body.method}` },
-  });
+  const results = await Promise.all(messages.map((msg) => executeMcpJsonRpcMessage(req, msg, ctx)));
+  const initializedResult = results.find((r) => r.isInitialize);
+  const sessionId =
+    incomingSessionId || (initializedResult ? crypto.randomUUID() : undefined);
+  const protocolVersion =
+    initializedResult?.protocolVersion ||
+    String(req.headers['mcp-protocol-version'] || '').trim() ||
+    '2025-03-26';
+
+  res.setHeader('MCP-Protocol-Version', protocolVersion);
+  if (sessionId) {
+    res.setHeader('Mcp-Session-Id', sessionId);
+  }
+
+  const payloads = results.map((r) => r.payload).filter(Boolean) as Array<Record<string, unknown>>;
+  if (payloads.length === 0) {
+    setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
+    return res.status(202).end();
+  }
+
+  const firstErrorStatus = results.find((r) => r.status >= 400)?.status || 200;
+  const responseBody = isBatch ? payloads : payloads[0];
+
+  if (preferSse) {
+    setPublicDiscoveryHeaders(res, 'text/event-stream; charset=utf-8', 0);
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    return res
+      .status(firstErrorStatus)
+      .send(`event: message\ndata: ${JSON.stringify(responseBody)}\n\n`);
+  }
+
+  setPublicDiscoveryHeaders(res, 'application/json; charset=utf-8', 0);
+  return res.status(firstErrorStatus).json(responseBody);
 });
 
 function sMatches(p: Record<string, unknown>, matches: (txt: string) => boolean): boolean {

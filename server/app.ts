@@ -109,6 +109,8 @@ export function createExpressApp() {
     const isPublicDiscovery =
       p.startsWith('/.well-known/') ||
       p === '/llms.txt' ||
+      p === '/llms-full.txt' ||
+      p === '/api/llms.txt' ||
       p === '/sitemap.xml' ||
       p === '/sitemap.xsl' ||
       p === '/robots.txt' ||
@@ -119,8 +121,9 @@ export function createExpressApp() {
     if (isPublicDiscovery) {
       return cors({
         origin: '*',
-        methods: ['GET', 'POST', 'OPTIONS'],
-        allowedHeaders: ['Content-Type', 'Accept', 'Authorization'],
+        methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Accept', 'Authorization', 'Mcp-Session-Id', 'MCP-Protocol-Version'],
+        exposedHeaders: ['Mcp-Session-Id', 'MCP-Protocol-Version'],
       })(req, res, next);
     }
 
