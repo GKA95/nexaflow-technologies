@@ -23,6 +23,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/llms-full.txt",
+      "destination": "/api/index"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/index"
     },
@@ -47,30 +51,8 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|fonts/|\\.well-known/|mcp(?:/|$)|llms\\.txt|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
-      "has": [
-        {
-          "type": "header",
-          "key": "accept",
-          "value": ".*text/markdown.*"
-        }
-      ],
+      "source": "/((?!api/|assets/|fonts/|\\.well-known/|mcp(?:/|$)|llms(?:-full)?\\.txt|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
       "destination": "/api/index"
-    },
-    {
-      "source": "/((?!api/|assets/|fonts/|\\.well-known/|mcp(?:/|$)|llms\\.txt|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
-      "has": [
-        {
-          "type": "header",
-          "key": "user-agent",
-          "value": ".*([Gg]ooglebot|[Bb]ingbot|[Dd]uck[Dd]uck[Bb]ot|[Yy]andex[Bb]ot|[Bb]aiduspider|[Ff]acebookexternalhit|[Tt]witterbot|[Ll]inked[Ii]n[Bb]ot|[Ww]hats[Aa]pp|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Aa]pplebot|[Gg][Pp][Tt][Bb]ot|[Oo][Aa][Ii]-[Ss]earch[Bb]ot|[Cc]hat[Gg][Pp][Tt]-[Uu]ser|[Pp]erplexity[Bb]ot|[Cc]laude[Bb]ot|[Aa]nthropic-[Aa][Ii]|[Cc][Cc][Bb]ot|[Gg]oogle-[Ee]xtended|[Bb]ytespider|[Aa]mazonbot|meta-externalagent|curl\\/|[Ww]get\\/|HTTPie\\/|python-requests|python-httpx|aiohttp|undici|node-fetch).*"
-        }
-      ],
-      "destination": "/api/index"
-    },
-    {
-      "source": "/((?!api/|assets/|fonts/|\\.well-known/|mcp(?:/|$)|llms\\.txt|sitemap\\.xml|sitemap\\.xsl|robots\\.txt|.*\\.).*)",
-      "destination": "/index.html"
     }
   ],
   "headers": [

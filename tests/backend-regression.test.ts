@@ -1077,8 +1077,141 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.match(text, /^#\s+/);
     assert.equal(/<!doctype html>/i.test(text), false);
     assert.match(text, /\/index\.md/);
+    assert.match(text, /\/llms-full\.txt/);
+    assert.match(text, /\/api\/llms\.txt/);
+    assert.match(text, /\/agents\.md/);
+    assert.match(text, /##\s+When to Use This/i);
+    assert.ok(text.length < 30000);
     assert.match(text, /\/mcp\/server-card/);
     assert.match(text, /\/\.well-known\/ard\.json/);
+
+    const [fullRes, apiLlmsRes, agentsMdRes, llmsMdRes] = await Promise.all([
+      fetch(`${baseUrl}/llms-full.txt`),
+      fetch(`${baseUrl}/api/llms.txt`),
+      fetch(`${baseUrl}/agents.md`),
+      fetch(`${baseUrl}/llms.md`),
+    ]);
+    assert.equal(fullRes.status, 200);
+    assert.equal(apiLlmsRes.status, 200);
+    assert.equal(agentsMdRes.status, 200);
+    assert.equal(llmsMdRes.status, 200);
+
+    const fullText = await fullRes.text();
+    assert.ok(fullText.length > text.length);
+    assert.match(fullText, /^#\s+/);
+
+    assert.match(String(agentsMdRes.headers.get('content-type')), /text\/markdown/i);
+    assert.match(await agentsMdRes.text(), /^#\s+/);
+    assert.match(String(llmsMdRes.headers.get('content-type')), /text\/markdown/i);
+    assert.match(await llmsMdRes.text(), /^#\s+/);
+  });
+
+  test('serves >=500 chars raw HTML, sequential headings, homepage meta signals, Organization + ItemList JSON-LD, and real /about /contact /privacy pages', async () => {
+    const stripTagsToText = (fragment: string) =>
+      fragment
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const homeRes = await fetch(`${baseUrl}/`, { headers: { Accept: 'text/html' } });
+    assert.equal(homeRes.status, 200);
+    assert.match(String(homeRes.headers.get('content-type')), /text\/html/i);
+    assert.match(String(homeRes.headers.get('vary')), /\bAccept\b/i);
+
+    const homeHtml = await homeRes.text();
+    assert.match(homeHtml, /<html\b[^>]*\blang=["']en["']/i);
+    assert.match(homeHtml, /<link\b[^>]*\brel=["']canonical["'][^>]*\bhref=["']https?:\/\/[^"']+\/["']/i);
+    assert.match(homeHtml, /<meta\b[^>]*\bproperty=["']og:image["'][^>]*\bcontent=["']https?:\/\/[^"']+["']/i);
+    assert.match(homeHtml, /<meta\b[^>]*\bproperty=["']og:type["'][^>]*\bcontent=["']website["']/i);
+
+    const mainMatch = homeHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+    assert.ok(mainMatch?.[1], 'Homepage raw HTML should include <main>');
+    const homeVisibleText = stripTagsToText(mainMatch[1]);
+    assert.ok(
+      homeVisibleText.length >= 500,
+      `Expected >= 500 chars in homepage raw HTML, got ${homeVisibleText.length}`
+    );
+
+    const headingMatches = Array.from(mainMatch[1].matchAll(/<h([1-6])\b/gi)).map((m) =>
+      Number(m[1])
+    );
+    assert.equal(headingMatches.filter((lvl) => lvl === 1).length, 1, 'Expected exactly one H1');
+    assert.equal(headingMatches[0], 1, 'First heading must be H1');
+    for (let i = 1; i < headingMatches.length; i += 1) {
+      assert.ok(
+        headingMatches[i] <= headingMatches[i - 1] + 1,
+        `Heading level jumped from H${headingMatches[i - 1]} to H${headingMatches[i]}`
+      );
+    }
+
+    const ldMatch = homeHtml.match(/<script\b[^>]*id=["']nf-jsonld["'][^>]*>([\s\S]*?)<\/script>/i);
+    assert.ok(ldMatch?.[1], 'Expected JSON-LD script on homepage');
+    const graph = JSON.parse(ldMatch[1]) as Array<Record<string, any>>;
+    assert.ok(Array.isArray(graph));
+
+    const org = graph.find((node) => node['@type'] === 'Organization');
+    assert.ok(org, 'Expected Organization JSON-LD on homepage');
+    assert.ok(typeof org.url === 'string' && org.url.startsWith('http'));
+    assert.ok(Array.isArray(org.sameAs) && org.sameAs.length >= 2);
+    assert.equal(org.contactPoint?.['@type'], 'ContactPoint');
+    assert.ok(org.contactPoint?.contactType);
+    assert.ok(org.contactPoint?.email);
+    assert.equal(org.address?.['@type'], 'PostalAddress');
+    assert.ok(org.address?.addressCountry);
+
+    const itemList = graph.find((node) => node['@type'] === 'ItemList');
+    assert.ok(itemList, 'Expected ItemList JSON-LD on homepage');
+    assert.ok(Array.isArray(itemList.itemListElement) && itemList.itemListElement.length >= 4);
+    assert.ok(itemList.itemListElement[0]?.url?.startsWith('http'));
+
+    for (const corePage of ['/about', '/contact', '/privacy']) {
+      const res = await fetch(`${baseUrl}${corePage}`, { headers: { Accept: 'text/html' } });
+      assert.equal(res.status, 200, `Expected 200 for ${corePage}`);
+      const html = await res.text();
+      const pageMain = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] || '';
+      const pageText = stripTagsToText(pageMain);
+      assert.ok(
+        pageText.length >= 500,
+        `Expected >= 500 chars on ${corePage}, got ${pageText.length}`
+      );
+
+      const mdRes = await fetch(`${baseUrl}${corePage}.md`);
+      assert.equal(mdRes.status, 200, `Expected 200 for ${corePage}.md`);
+      assert.match(String(mdRes.headers.get('content-type')), /text\/markdown/i);
+      const md = await mdRes.text();
+      assert.match(md, /^#\s+/);
+      assert.ok(md.length >= 500, `Expected >= 500 chars for ${corePage}.md`);
+    }
+  });
+
+  test('negotiates Markdown vs HTML accurately on GET / via Accept header with Vary: Accept', async () => {
+    const mdHomeRes = await fetch(`${baseUrl}/`, { headers: { Accept: 'text/markdown' } });
+    assert.equal(mdHomeRes.status, 200);
+    assert.match(String(mdHomeRes.headers.get('content-type')), /text\/markdown/i);
+    assert.match(String(mdHomeRes.headers.get('vary')), /\bAccept\b/i);
+    const mdHomeText = await mdHomeRes.text();
+    assert.match(mdHomeText, /^#\s+/);
+    assert.ok(mdHomeText.length >= 500);
+    assert.equal(/<!doctype html>/i.test(mdHomeText), false);
+
+    const htmlHomeRes = await fetch(`${baseUrl}/`, { headers: { Accept: 'text/html' } });
+    assert.equal(htmlHomeRes.status, 200);
+    assert.match(String(htmlHomeRes.headers.get('content-type')), /text\/html/i);
+    assert.match(String(htmlHomeRes.headers.get('vary')), /\bAccept\b/i);
+    const htmlHomeText = await htmlHomeRes.text();
+    assert.match(htmlHomeText, /^<!doctype html>/i);
+
+    const htmlPreferredRes = await fetch(`${baseUrl}/`, {
+      headers: { Accept: 'text/html, text/markdown;q=0.8' },
+    });
+    assert.match(String(htmlPreferredRes.headers.get('content-type')), /text\/html/i);
+
+    const mdPreferredRes = await fetch(`${baseUrl}/`, {
+      headers: { Accept: 'text/markdown, text/html;q=0.8' },
+    });
+    assert.match(String(mdPreferredRes.headers.get('content-type')), /text\/markdown/i);
   });
 
   test('serves /.well-known/ard.json, /.well-known/ai-catalog.json, /mcp/server-card, and live POST /mcp JSON-RPC', async () => {
@@ -1149,7 +1282,7 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
   });
 
   test('advertises RFC 8288 Link headers and <link rel="alternate" type="text/markdown"> pointing to real Markdown starting with #', async () => {
-    const routes = ['/', '/about', '/solutions', '/products/gridmind-ai', '/learn', '/contact'];
+    const routes = ['/', '/about', '/privacy', '/solutions', '/products/gridmind-ai', '/learn', '/contact'];
     for (const route of routes) {
       const htmlRes = await fetch(`${baseUrl}${route}`);
       assert.equal(htmlRes.status, 200, `Expected 200 for ${route}`);
@@ -1185,4 +1318,5 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.match(acceptMdText, /^#\s+GridMind AI/);
   });
 });
+
 

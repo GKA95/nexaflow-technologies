@@ -433,6 +433,74 @@ function buildProductJsonLd(params: {
   };
 }
 
+function parseLocationToPostalAddress(rawLocation: string): {
+  '@type': 'PostalAddress';
+  addressLocality: string;
+  addressCountry: string;
+  streetAddress?: string;
+} {
+  const cleaned = cleanText(rawLocation, 160);
+  if (!cleaned) {
+    return {
+      '@type': 'PostalAddress',
+      addressLocality: 'Accra',
+      addressCountry: 'GH',
+    };
+  }
+  const parts = cleaned
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const locality = parts[0] || 'Accra';
+  const country = parts.length > 1 ? parts[parts.length - 1] : 'GH';
+  return {
+    '@type': 'PostalAddress',
+    addressLocality: locality,
+    addressCountry: country,
+    streetAddress: cleaned,
+  };
+}
+
+export function buildOrganizationJsonLd(params: {
+  siteName: string;
+  baseUrl: string;
+  description: string;
+  logo: string;
+  sameAs: string[];
+  contactEmail: string;
+  contactPhone: string;
+  generalLocation: string;
+}): Record<string, unknown> {
+  const {
+    siteName,
+    baseUrl,
+    description,
+    logo,
+    sameAs,
+    contactEmail,
+    contactPhone,
+    generalLocation,
+  } = params;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: siteName,
+    url: baseUrl,
+    description,
+    logo,
+    sameAs,
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'customer service',
+      email: contactEmail || 'contact@nexaflow-technologies.com',
+      ...(contactPhone ? { telephone: contactPhone } : {}),
+      url: `${baseUrl}/contact`,
+      availableLanguage: ['English'],
+    },
+    address: parseLocationToPostalAddress(generalLocation),
+  };
+}
+
 export async function resolveSiteContext(req: Request) {
   const dbReady = isDBConfigured() && Boolean(await connectDB());
   let dbSettings: Record<string, unknown> | null = null;
@@ -476,9 +544,28 @@ export async function resolveSiteContext(req: Request) {
   const structuredDataEnabled = merged.seoStructuredDataEnabled !== false;
   const gscVerificationTag = cleanText(merged.gscVerificationTag, 200);
   const socialLinksRaw = (merged.socialLinks || {}) as Record<string, unknown>;
-  const socialSameAs = Object.values(socialLinksRaw)
+  const configuredSocial = Object.values(socialLinksRaw)
     .map((u) => (typeof u === 'string' ? u.trim() : ''))
     .filter((u) => /^https?:\/\//i.test(u));
+  const googleBiz =
+    typeof merged.googleBusinessProfileUrl === 'string' &&
+    /^https?:\/\//i.test(merged.googleBusinessProfileUrl.trim())
+      ? merged.googleBusinessProfileUrl.trim()
+      : '';
+
+  const sameAsSet = new Set<string>(configuredSocial);
+  if (googleBiz) sameAsSet.add(googleBiz);
+  if (!Array.from(sameAsSet).some((u) => /linkedin\.com/i.test(u))) {
+    sameAsSet.add('https://www.linkedin.com/company/nexaflow-technologies');
+  }
+  if (!Array.from(sameAsSet).some((u) => /github\.com/i.test(u))) {
+    sameAsSet.add('https://github.com/nexaflow-technologies');
+  }
+  const socialSameAs = Array.from(sameAsSet);
+
+  const contactEmail = cleanText(merged.email, 160) || 'contact@nexaflow-technologies.com';
+  const contactPhone = cleanText(merged.phone, 80) || cleanText(merged.whatsapp, 80);
+  const generalLocation = cleanText(merged.generalLocation, 160);
 
   return {
     dbReady,
@@ -497,6 +584,10 @@ export async function resolveSiteContext(req: Request) {
     structuredDataEnabled,
     gscVerificationTag,
     socialSameAs,
+    contactEmail,
+    contactPhone,
+    generalLocation,
+    settings: merged,
   };
 }
 
@@ -545,6 +636,18 @@ export async function resolveSeoMetadataForPath(
     return (defaultSeoMap.get(pageKey) as Record<string, unknown> | undefined) || null;
   };
 
+  interface SsrSectionItem {
+    title: string;
+    summary: string;
+    href: string;
+  }
+  interface SsrSection {
+    heading: string;
+    paragraphs?: string[];
+    bullets?: string[];
+    items?: SsrSectionItem[];
+  }
+
   let found = true;
   let entityType: SeoEntityType = 'page';
   let pageKey = targetPath === '/' ? 'home' : targetPath.replace(/^\//, '');
@@ -552,6 +655,8 @@ export async function resolveSeoMetadataForPath(
   let updatedAt: string | null = null;
   let entitySummary: Record<string, unknown> | null = null;
   let heading = ctx.siteName;
+  let leadParagraphs: string[] = [];
+  const ssrSections: SsrSection[] = [];
   const crawlerLinks: Array<{ href: string; label: string }> = [
     { href: '/solutions', label: 'Solutions & Services' },
     { href: '/products', label: 'Products & Platforms' },
@@ -559,6 +664,7 @@ export async function resolveSeoMetadataForPath(
     { href: '/insights', label: 'Insights & Resources' },
     { href: '/about', label: 'About NexaFlow' },
     { href: '/contact', label: 'Contact & Consultation' },
+    { href: '/privacy', label: 'Privacy Policy' },
   ];
 
   let title = ctx.globalTitle;
@@ -626,21 +732,141 @@ export async function resolveSeoMetadataForPath(
   } else if (targetPath === '/') {
     entityType = 'home';
     pageKey = 'home';
-    const seoDoc = await lookupPageSeo('home');
+    const [seoDoc, homeServices, homeProducts, homeCourses, homeArticles] = await Promise.all([
+      lookupPageSeo('home'),
+      ctx.dbReady
+        ? Service.find({ published: true }).sort({ order: 1, createdAt: 1 }).select('name slug shortDescription noIndex').lean()
+        : Promise.resolve(DEFAULT_SERVICES),
+      ctx.dbReady
+        ? Product.find({ published: true }).sort({ order: 1, createdAt: 1 }).select('name slug category shortDescription noIndex').lean()
+        : Promise.resolve(DEFAULT_PRODUCTS),
+      ctx.dbReady
+        ? Course.find({ published: true }).sort({ order: 1, createdAt: -1 }).limit(6).select('title slug shortDescription price currency noIndex').lean()
+        : Promise.resolve([]),
+      ctx.dbReady
+        ? Article.find({ status: 'published' }).sort({ publishedAt: -1, createdAt: -1 }).limit(3).select('title slug excerpt noIndex').lean()
+        : Promise.resolve([]),
+    ]);
+
+    const visibleServices = (homeServices as Array<Record<string, unknown>>).filter(
+      (s) => s.noIndex !== true
+    );
+    const visibleProducts = (homeProducts as Array<Record<string, unknown>>).filter(
+      (p) => p.noIndex !== true
+    );
+    const visibleCourses = (homeCourses as Array<Record<string, unknown>>).filter(
+      (c) => c.noIndex !== true
+    );
+    const visibleArticles = (homeArticles as Array<Record<string, unknown>>).filter(
+      (a) => a.noIndex !== true
+    );
+
     applyPageSeoRecord(seoDoc, ctx.globalTitle, ctx.globalDescription);
     ogTitle = cleanText(seoDoc?.ogTitle, 200) || title;
     ogDescription = cleanText(seoDoc?.ogDescription, 400) || description;
-    heading = `${ctx.siteName} — AI, Data & Digital Solutions`;
+    heading = cleanText(ctx.settings.heroHeadline, 200) || `${ctx.siteName} — AI, Data & Digital Solutions`;
+    leadParagraphs = [
+      cleanText(ctx.settings.heroSubheadline, 500) || description,
+      cleanText(ctx.settings.aboutIntro, 600),
+    ].filter(Boolean);
+
+    if (visibleServices.length > 0) {
+      ssrSections.push({
+        heading: 'Engineering Solutions & Services',
+        items: visibleServices.map((s) => ({
+          title: cleanText(s.name, 140),
+          summary: cleanText(s.shortDescription, 280),
+          href: `/solutions/${String(s.slug || '')}`,
+        })),
+      });
+    }
+
+    if (visibleProducts.length > 0) {
+      ssrSections.push({
+        heading: 'Software Products & Platforms',
+        items: visibleProducts.map((p) => ({
+          title: cleanText(p.name, 140),
+          summary: cleanText(p.shortDescription, 280),
+          href: `/products/${String(p.slug || '')}`,
+        })),
+      });
+    }
+
+    if (visibleCourses.length > 0) {
+      ssrSections.push({
+        heading: 'Courses on NexaFlow Learn',
+        items: visibleCourses.map((c) => ({
+          title: cleanText(c.title, 160),
+          summary: `${cleanText(c.shortDescription, 240)} (${cleanText(c.currency, 10) || 'GHS'} ${Number(c.price || 0)})`,
+          href: `/learn/${String(c.slug || '')}`,
+        })),
+      });
+    }
+
+    if (visibleArticles.length > 0) {
+      ssrSections.push({
+        heading: 'Engineering Insights',
+        items: visibleArticles.map((a) => ({
+          title: cleanText(a.title, 160),
+          summary: cleanText(a.excerpt, 240),
+          href: `/insights/${String(a.slug || '')}`,
+        })),
+      });
+    }
+
+    const homepageListItems: Array<Record<string, unknown>> = [];
+    for (const s of visibleServices) {
+      const url = `${ctx.baseUrl}/solutions/${String(s.slug || '')}`;
+      crawlerLinks.push({ href: `/solutions/${String(s.slug || '')}`, label: cleanText(s.name, 120) });
+      homepageListItems.push({
+        '@type': 'ListItem',
+        position: homepageListItems.length + 1,
+        name: cleanText(s.name, 140),
+        url,
+      });
+    }
+    for (const p of visibleProducts) {
+      const url = `${ctx.baseUrl}/products/${String(p.slug || '')}`;
+      crawlerLinks.push({ href: `/products/${String(p.slug || '')}`, label: cleanText(p.name, 120) });
+      homepageListItems.push({
+        '@type': 'ListItem',
+        position: homepageListItems.length + 1,
+        name: cleanText(p.name, 140),
+        url,
+      });
+    }
+    for (const c of visibleCourses) {
+      const url = `${ctx.baseUrl}/learn/${String(c.slug || '')}`;
+      crawlerLinks.push({ href: `/learn/${String(c.slug || '')}`, label: cleanText(c.title, 120) });
+      homepageListItems.push({
+        '@type': 'ListItem',
+        position: homepageListItems.length + 1,
+        name: cleanText(c.title, 160),
+        url,
+      });
+    }
+    for (const a of visibleArticles) {
+      const url = `${ctx.baseUrl}/insights/${String(a.slug || '')}`;
+      crawlerLinks.push({ href: `/insights/${String(a.slug || '')}`, label: cleanText(a.title, 120) });
+      homepageListItems.push({
+        '@type': 'ListItem',
+        position: homepageListItems.length + 1,
+        name: cleanText(a.title, 160),
+        url,
+      });
+    }
+
     structuredData = [
-      {
-        '@context': 'https://schema.org',
-        '@type': 'Organization',
-        name: ctx.siteName,
-        url: ctx.baseUrl,
+      buildOrganizationJsonLd({
+        siteName: ctx.siteName,
+        baseUrl: ctx.baseUrl,
         description,
         logo: resolveAbsoluteAssetUrl('/favicon.svg', ctx.baseUrl, '/favicon.svg'),
-        ...(ctx.socialSameAs.length > 0 ? { sameAs: ctx.socialSameAs } : {}),
-      },
+        sameAs: ctx.socialSameAs,
+        contactEmail: ctx.contactEmail,
+        contactPhone: ctx.contactPhone,
+        generalLocation: ctx.generalLocation,
+      }),
       {
         '@context': 'https://schema.org',
         '@type': 'WebSite',
@@ -651,6 +877,14 @@ export async function resolveSeoMetadataForPath(
           target: `${ctx.baseUrl}/learn?q={search_term_string}`,
           'query-input': 'required name=search_term_string',
         },
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: `${ctx.siteName} Solutions, Products & Courses`,
+        url: ctx.baseUrl,
+        numberOfItems: homepageListItems.length,
+        itemListElement: homepageListItems,
       },
     ];
   } else if (targetPath === '/learn') {
@@ -680,6 +914,17 @@ export async function resolveSeoMetadataForPath(
       ctx.globalDescription
     );
     entitySummary = { totalPublishedCourses: courseList.length };
+    leadParagraphs = [description];
+    if (courseList.length > 0) {
+      ssrSections.push({
+        heading: 'Available Online Courses',
+        items: courseList.map((c) => ({
+          title: cleanText(c.title, 160),
+          summary: `${cleanText(c.shortDescription, 280)} (${cleanText(c.currency, 10) || 'GHS'} ${Number(c.price || 0)})`,
+          href: `/learn/${String(c.slug || '')}`,
+        })),
+      });
+    }
     for (const c of courseList) {
       crawlerLinks.push({
         href: `/learn/${String(c.slug || '')}`,
@@ -747,7 +992,7 @@ export async function resolveSeoMetadataForPath(
       noIndex = true;
     } else {
       const ratingsEnabled = course.ratingsEnabled !== false;
-      const [statsMap, publishedReviews] = await Promise.all([
+      const [statsMap, publishedReviews, courseModules] = await Promise.all([
         getCourseSeoStatsMap([course._id]),
         ratingsEnabled
           ? CourseReview.find({ courseId: course._id, status: 'published' })
@@ -756,6 +1001,7 @@ export async function resolveSeoMetadataForPath(
               .select('authorName rating title comment createdAt')
               .lean()
           : Promise.resolve([]),
+        Module.find({ courseId: course._id }).sort({ order: 1 }).select('title').lean(),
       ]);
       const rawStats = statsMap.get(String(course._id)) || {
         moduleCount: 0,
@@ -800,6 +1046,28 @@ export async function resolveSeoMetadataForPath(
         ratingsEnabled,
         ...stats,
       };
+      leadParagraphs = [
+        cleanText(course.shortDescription, 400),
+        cleanText(course.fullDescription, 1400),
+      ].filter(Boolean);
+      const objectives = Array.isArray(course.objectives)
+        ? course.objectives.map((o) => cleanText(o, 200)).filter(Boolean)
+        : [];
+      const outcomes = Array.isArray(course.outcomes)
+        ? course.outcomes.map((o) => cleanText(o, 200)).filter(Boolean)
+        : [];
+      if (objectives.length > 0) {
+        ssrSections.push({ heading: 'Learning Objectives', bullets: objectives });
+      }
+      if (outcomes.length > 0) {
+        ssrSections.push({ heading: 'Course Outcomes', bullets: outcomes });
+      }
+      if (courseModules.length > 0) {
+        ssrSections.push({
+          heading: 'Curriculum Modules',
+          bullets: (courseModules as Array<Record<string, unknown>>).map((m) => cleanText(m.title, 160)),
+        });
+      }
       structuredData = [
         buildCourseJsonLd({
           course,
@@ -838,6 +1106,17 @@ export async function resolveSeoMetadataForPath(
     );
     applyPageSeoRecord(seoDoc, `Products & Platforms | ${ctx.titleSuffix}`, ctx.globalDescription);
     entitySummary = { totalPublishedProducts: productList.length };
+    leadParagraphs = [description];
+    if (productList.length > 0) {
+      ssrSections.push({
+        heading: 'Published Software Products & Platforms',
+        items: productList.map((p) => ({
+          title: cleanText(p.name, 140),
+          summary: cleanText(p.shortDescription, 300),
+          href: `/products/${String(p.slug || '')}`,
+        })),
+      });
+    }
     for (const p of productList) {
       crawlerLinks.push({
         href: `/products/${String(p.slug || '')}`,
@@ -937,6 +1216,22 @@ export async function resolveSeoMetadataForPath(
         category: cleanText(product.category, 100),
         pricingStatus: cleanText(product.pricingStatus, 120),
       };
+      leadParagraphs = [
+        cleanText(product.shortDescription, 400),
+        cleanText(product.fullDescription, 1400),
+      ].filter(Boolean);
+      const features = Array.isArray(product.features)
+        ? product.features.map((f) => cleanText(f, 200)).filter(Boolean)
+        : [];
+      const benefits = Array.isArray(product.benefits)
+        ? product.benefits.map((b) => cleanText(b, 200)).filter(Boolean)
+        : [];
+      if (features.length > 0) {
+        ssrSections.push({ heading: 'Key Capabilities & Features', bullets: features });
+      }
+      if (benefits.length > 0) {
+        ssrSections.push({ heading: 'Operational Benefits', bullets: benefits });
+      }
       structuredData = [
         buildProductJsonLd({
           product,
@@ -970,6 +1265,17 @@ export async function resolveSeoMetadataForPath(
     );
     applyPageSeoRecord(seoDoc, `Solutions & Services | ${ctx.titleSuffix}`, ctx.globalDescription);
     entitySummary = { totalPublishedServices: serviceList.length };
+    leadParagraphs = [description];
+    if (serviceList.length > 0) {
+      ssrSections.push({
+        heading: 'Core Technical Services',
+        items: serviceList.map((s) => ({
+          title: cleanText(s.name, 140),
+          summary: cleanText(s.shortDescription, 300),
+          href: `/solutions/${String(s.slug || '')}`,
+        })),
+      });
+    }
     for (const s of serviceList) {
       crawlerLinks.push({
         href: `/solutions/${String(s.slug || '')}`,
@@ -1054,6 +1360,22 @@ export async function resolveSeoMetadataForPath(
         ? new Date(service.updatedAt as string | Date).toISOString()
         : null;
       entitySummary = { name: serviceName, slug: String(service.slug || slug) };
+      leadParagraphs = [
+        cleanText(service.shortDescription, 400),
+        cleanText(service.overview, 1400),
+      ].filter(Boolean);
+      const problems = Array.isArray(service.problemsAddressed)
+        ? service.problemsAddressed.map((p) => cleanText(p, 220)).filter(Boolean)
+        : [];
+      const deliverables = Array.isArray(service.deliverables)
+        ? service.deliverables.map((d) => cleanText(d, 220)).filter(Boolean)
+        : [];
+      if (problems.length > 0) {
+        ssrSections.push({ heading: 'Operational Problems Addressed', bullets: problems });
+      }
+      if (deliverables.length > 0) {
+        ssrSections.push({ heading: 'Engineering Deliverables', bullets: deliverables });
+      }
       structuredData = [
         {
           '@context': 'https://schema.org',
@@ -1099,6 +1421,17 @@ export async function resolveSeoMetadataForPath(
       ctx.globalDescription
     );
     entitySummary = { totalPublishedArticles: articleList.length };
+    leadParagraphs = [description];
+    if (articleList.length > 0) {
+      ssrSections.push({
+        heading: 'Published Engineering Articles',
+        items: articleList.map((a) => ({
+          title: cleanText(a.title, 180),
+          summary: cleanText(a.excerpt, 280),
+          href: `/insights/${String(a.slug || '')}`,
+        })),
+      });
+    }
     for (const a of articleList) {
       crawlerLinks.push({
         href: `/insights/${String(a.slug || '')}`,
@@ -1188,6 +1521,14 @@ export async function resolveSeoMetadataForPath(
         authorName: cleanText(article.authorName, 120),
         publishedAt: publishedAtIso || null,
       };
+      leadParagraphs = [cleanText(article.excerpt, 400)].filter(Boolean);
+      const articlePlain = cleanText(article.content, 2400);
+      if (articlePlain) {
+        ssrSections.push({
+          heading: 'Article Summary & Content',
+          paragraphs: [articlePlain],
+        });
+      }
       structuredData = [
         {
           '@context': 'https://schema.org',
@@ -1218,8 +1559,16 @@ export async function resolveSeoMetadataForPath(
         ]),
       ];
     }
-  } else if (targetPath.startsWith('/legal/')) {
-    const legalType = normalizeSlug(targetPath.slice('/legal/'.length));
+  } else if (
+    targetPath.startsWith('/legal/') ||
+    targetPath === '/privacy' ||
+    targetPath === '/terms' ||
+    targetPath === '/cookies' ||
+    targetPath === '/refund'
+  ) {
+    const legalType = normalizeSlug(
+      targetPath.startsWith('/legal/') ? targetPath.slice('/legal/'.length) : targetPath.slice(1)
+    );
     const label = LEGAL_PAGE_LABELS[legalType];
     if (!label) {
       found = false;
@@ -1238,6 +1587,31 @@ export async function resolveSeoMetadataForPath(
         `${label} | ${ctx.titleSuffix}`,
         `Review the official ${label} for ${ctx.siteName} and NexaFlow Learn.`
       );
+      const legalFieldMap: Record<string, keyof typeof DEFAULT_SITE_SETTINGS> = {
+        privacy: 'legalPrivacy',
+        terms: 'legalTerms',
+        cookies: 'legalCookies',
+        refund: 'legalRefund',
+      };
+      const fieldKey = legalFieldMap[legalType];
+      const configuredLegal = String(ctx.settings[fieldKey] || '');
+      const rawLegal =
+        cleanText(configuredLegal, 4000).length >= 200
+          ? configuredLegal
+          : String(DEFAULT_SITE_SETTINGS[fieldKey] || '');
+      const legalParas = rawLegal
+        .split(/\r?\n\r?\n/)
+        .map((p) => cleanText(p, 1200))
+        .filter(Boolean);
+      leadParagraphs = [
+        `Official ${label} governing use of ${ctx.siteName}, client consultation channels, and NexaFlow Learn.`,
+      ];
+      if (legalParas.length > 0) {
+        ssrSections.push({
+          heading: `${label} Details`,
+          paragraphs: legalParas,
+        });
+      }
       structuredData = [
         {
           '@context': 'https://schema.org',
@@ -1248,7 +1622,7 @@ export async function resolveSeoMetadataForPath(
         },
         buildBreadcrumbJsonLd(ctx.baseUrl, [
           { name: 'Home', path: '/' },
-          { name: label, path: `/legal/${legalType}` },
+          { name: label, path: targetPath },
         ]),
       ];
     }
@@ -1265,13 +1639,80 @@ export async function resolveSeoMetadataForPath(
     } else {
       entityType = 'page';
       pageKey = staticKey;
-      heading = staticConfig.titleSuffixLabel;
+      heading =
+        staticKey === 'about'
+          ? `About ${ctx.siteName}`
+          : staticKey === 'contact'
+            ? `Get in Touch With ${ctx.siteName}`
+            : staticConfig.titleSuffixLabel;
       const seoDoc = await lookupPageSeo(staticKey);
       const fallbackTitle =
         staticKey === 'about'
           ? `About ${ctx.siteName} | ${ctx.titleSuffix}`
           : `${staticConfig.titleSuffixLabel} | ${ctx.titleSuffix}`;
       applyPageSeoRecord(seoDoc, fallbackTitle, ctx.globalDescription);
+
+      if (staticKey === 'about') {
+        const values = Array.isArray(ctx.settings.values) && ctx.settings.values.length > 0
+          ? (ctx.settings.values as unknown[]).map((v) => cleanText(v, 300)).filter(Boolean)
+          : DEFAULT_SITE_SETTINGS.values;
+        const aboutIntro = cleanText(ctx.settings.aboutIntro, 1200) || DEFAULT_SITE_SETTINGS.aboutIntro;
+        const mission = cleanText(ctx.settings.mission, 800) || DEFAULT_SITE_SETTINGS.mission;
+        const vision = cleanText(ctx.settings.vision, 800) || DEFAULT_SITE_SETTINGS.vision;
+        leadParagraphs = [aboutIntro];
+        ssrSections.push(
+          {
+            heading: 'Our Mission',
+            paragraphs: [mission].filter(Boolean),
+          },
+          {
+            heading: 'Our Vision',
+            paragraphs: [vision].filter(Boolean),
+          },
+          {
+            heading: 'Core Capabilities & Delivery Focus',
+            paragraphs: [
+              `${ctx.siteName} designs and deploys production AI automation workflows, custom full-stack web applications, data analytics pipelines, applied machine learning models, and practical practitioner training through NexaFlow Learn.`,
+            ],
+          },
+          ...(values.length > 0
+            ? [{ heading: 'Engineering Values', bullets: values }]
+            : [])
+        );
+      } else if (staticKey === 'contact') {
+        const serviceAreas = cleanText(ctx.settings.serviceAreas, 240);
+        const businessHours = cleanText(ctx.settings.businessHours, 160);
+        leadParagraphs = [
+          `Reach out to ${ctx.siteName} for project consultations, AI automation scoping, custom web platform development, data analytics engagements, product enquiries, or team training programmes.`,
+        ];
+        ssrSections.push(
+          {
+            heading: 'Business Contact Channels',
+            paragraphs: [
+              `${ctx.siteName} operates online and serves organisations and learners digitally with structured consultation intake and responsive technical support.`,
+            ],
+            bullets: [
+              `Email: ${ctx.contactEmail}`,
+              ...(ctx.contactPhone ? [`Phone / WhatsApp: ${ctx.contactPhone}`] : []),
+              `Location: ${ctx.generalLocation || 'Accra, Ghana (Serving clients globally online)'}`,
+              ...(serviceAreas ? [`Service Areas: ${serviceAreas}`] : []),
+              ...(businessHours ? [`Operating Hours: ${businessHours}`] : []),
+            ],
+          },
+          {
+            heading: 'Consultation & Enquiry Scope',
+            bullets: [
+              'AI Automation workflows, internal agents, and CRM or billing integrations',
+              'Full-stack web platforms, customer portals, and Paystack-enabled learning systems',
+              'Data analytics, ETL cleaning pipelines, and executive KPI reporting',
+              'Corporate technical training and NexaFlow Learn course enrolments',
+            ],
+          }
+        );
+      } else {
+        leadParagraphs = [description];
+      }
+
       structuredData = [
         {
           '@context': 'https://schema.org',
@@ -1304,6 +1745,8 @@ export async function resolveSeoMetadataForPath(
     slug,
     updatedAt,
     heading,
+    leadParagraphs,
+    ssrSections,
     crawlerLinks: Array.from(new Map(crawlerLinks.map((l) => [l.href, l])).values()),
     ctx,
     entitySummary,
@@ -1374,42 +1817,83 @@ function upsertMarkdownAlternateLinkTag(html: string, href: string | null): stri
 function buildSsrRootMarkup(params: {
   heading: string;
   description: string;
+  leadParagraphs: string[];
+  sections: Array<{
+    heading: string;
+    paragraphs?: string[];
+    bullets?: string[];
+    items?: Array<{ title: string; summary: string; href: string }>;
+  }>;
   ogImage: string;
   siteName: string;
   crawlerLinks: Array<{ href: string; label: string }>;
   noIndex: boolean;
 }): string {
-  const { heading, description, ogImage, siteName, crawlerLinks, noIndex } = params;
+  const {
+    heading,
+    description,
+    leadParagraphs,
+    sections,
+    ogImage,
+    siteName,
+    crawlerLinks,
+    noIndex,
+  } = params;
   if (noIndex) {
     return `<main data-ssr-seo="true"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(description)}</p></main>`;
   }
+
   const navLinksHtml = crawlerLinks
-    .slice(0, 24)
-    .map(
-      (link) =>
-        `<li><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></li>`
-    )
+    .slice(0, 12)
+    .map((link) => `<li><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></li>`)
     .join('');
 
-  return `<main data-ssr-seo="true" style="max-width:960px;margin:0 auto;padding:48px 20px;font-family:system-ui,sans-serif;">
-      <p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#00D4FF;">${escapeHtml(siteName)}</p>
-      <h1 style="font-size:32px;line-height:1.2;margin:12px 0;">${escapeHtml(heading)}</h1>
-      <p style="font-size:16px;line-height:1.6;max-width:680px;">${escapeHtml(description)}</p>
-      ${ogImage ? `<img src="${escapeHtml(ogImage)}" alt="${escapeHtml(heading)}" style="max-width:100%;height:auto;margin-top:20px;border-radius:12px;" />` : ''}
-      <nav aria-label="Explore ${escapeHtml(siteName)}" style="margin-top:28px;">
-        <ul style="display:flex;flex-wrap:wrap;gap:14px;list-style:none;padding:0;">${navLinksHtml}</ul>
-      </nav>
-    </main>`;
+  const leadHtml = (leadParagraphs.length > 0 ? leadParagraphs : [description])
+    .map((p) => `<p>${escapeHtml(p)}</p>`)
+    .join('');
+
+  const sectionsHtml = sections
+    .map((sec) => {
+      const paras = (sec.paragraphs || []).map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+      const bullets =
+        sec.bullets && sec.bullets.length > 0
+          ? `<ul>${sec.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`
+          : '';
+      const items =
+        sec.items && sec.items.length > 0
+          ? sec.items
+              .map(
+                (item) =>
+                  `<article><h3><a href="${escapeHtml(item.href)}">${escapeHtml(item.title)}</a></h3><p>${escapeHtml(item.summary)}</p></article>`
+              )
+              .join('')
+          : '';
+      return `<section><h2>${escapeHtml(sec.heading)}</h2>${paras}${bullets}${items}</section>`;
+    })
+    .join('');
+
+  return `<main data-ssr-seo="true"><header><p>${escapeHtml(siteName)}</p><nav aria-label="Primary Navigation"><ul>${navLinksHtml}</ul></nav></header><article><h1>${escapeHtml(heading)}</h1>${leadHtml}${ogImage ? `<img src="${escapeHtml(ogImage)}" alt="${escapeHtml(heading)}" width="1200" height="630" />` : ''}${sectionsHtml}</article></main>`;
 }
 
 export async function renderSeoInjectedHtml(
   req: Request,
   res: Response,
-  distHtmlPath?: string
+  distHtmlPath?: string,
+  options?: { transformHtml?: (rawHtml: string) => Promise<string>; skipCache?: boolean }
 ): Promise<void> {
   try {
     const resolved = await resolveSeoMetadataForPath(req, req.path || '/');
-    const { meta, found, entityType, heading, crawlerLinks, path: resolvedPath, ctx } = resolved;
+    const {
+      meta,
+      found,
+      entityType,
+      heading,
+      leadParagraphs,
+      ssrSections,
+      crawlerLinks,
+      path: resolvedPath,
+      ctx,
+    } = resolved;
 
     const advertiseMarkdown = found && entityType !== 'private' && !meta.noIndex;
     const markdownPath = advertiseMarkdown ? getMarkdownTwinPath(resolvedPath) : null;
@@ -1421,21 +1905,28 @@ export async function renderSeoInjectedHtml(
     if (!found || entityType === 'private' || meta.noIndex) {
       res.setHeader('Cache-Control', 'no-store');
     } else {
-      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.setHeader('Cache-Control', 'private, no-cache');
     }
 
     let template = '';
     if (distHtmlPath) {
-      template = htmlTemplateCache.get(distHtmlPath) || '';
+      template = !options?.skipCache ? htmlTemplateCache.get(distHtmlPath) || '' : '';
       if (!template && fs.existsSync(distHtmlPath)) {
         template = fs.readFileSync(distHtmlPath, 'utf8');
-        htmlTemplateCache.set(distHtmlPath, template);
+        if (!options?.skipCache) {
+          htmlTemplateCache.set(distHtmlPath, template);
+        }
+      }
+      if (template && options?.transformHtml) {
+        template = await options.transformHtml(template);
       }
     }
 
     const ssrMarkup = buildSsrRootMarkup({
       heading,
       description: meta.description,
+      leadParagraphs,
+      sections: ssrSections,
       ogImage: meta.ogImage,
       siteName: meta.siteName,
       crawlerLinks,
@@ -1524,10 +2015,17 @@ export async function renderSeoInjectedHtml(
       html = html.replace(/<\/head>/i, `    ${jsonLdTag}\n  </head>`);
     }
 
-    html = html.replace(
-      /<div\b[^>]*id=["']root["'][^>]*>\s*<\/div>/i,
-      `<div id="root">${ssrMarkup}</div>`
-    );
+    if (/<div\b[^>]*id=["']root["'][^>]*>[\s\S]*?<!--nf-ssr-end-->\s*<\/div>/i.test(html)) {
+      html = html.replace(
+        /<div\b[^>]*id=["']root["'][^>]*>[\s\S]*?<!--nf-ssr-end-->\s*<\/div>/i,
+        `<div id="root">${ssrMarkup}</div>`
+      );
+    } else {
+      html = html.replace(
+        /<div\b[^>]*id=["']root["'][^>]*>\s*<\/div>/i,
+        `<div id="root">${ssrMarkup}</div>`
+      );
+    }
 
     res.status(found ? 200 : 404).type('text/html').send(html);
   } catch (err) {
@@ -1646,6 +2144,7 @@ router.get('/sitemap.xml', async (req, res) => {
     '/learn',
     '/insights',
     '/contact',
+    '/privacy',
     '/legal/privacy',
     '/legal/terms',
     '/legal/cookies',

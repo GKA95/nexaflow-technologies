@@ -25,8 +25,10 @@ async function startServer() {
   }
 
   if (!isProd) {
-    const crawlerUaPattern =
-      /([Gg]ooglebot|[Bb]ingbot|[Dd]uck[Dd]uck[Bb]ot|[Yy]andex[Bb]ot|[Bb]aiduspider|[Ff]acebookexternalhit|[Tt]witterbot|[Ll]inked[Ii]n[Bb]ot|[Ww]hats[Aa]pp|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Aa]pplebot|[Gg][Pp][Tt][Bb]ot|[Oo][Aa][Ii]-[Ss]earch[Bb]ot|[Cc]hat[Gg][Pp][Tt]-[Uu]ser|[Pp]erplexity[Bb]ot|[Cc]laude[Bb]ot|[Aa]nthropic-[Aa][Ii]|[Cc][Cc][Bb]ot|[Gg]oogle-[Ee]xtended|[Bb]ytespider|[Aa]mazonbot|meta-externalagent|curl\/|[Ww]get\/|HTTPie\/|python-requests|python-httpx|aiohttp|undici|node-fetch)/;
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
     app.get('*', (req, res, next) => {
       const p = req.path || '/';
       if (
@@ -34,21 +36,19 @@ async function startServer() {
         p.startsWith('/.well-known') ||
         p.startsWith('/mcp') ||
         p.startsWith('/@') ||
+        p.startsWith('/__') ||
+        p.startsWith('/assets/') ||
+        p.startsWith('/fonts/') ||
         p.startsWith('/src/') ||
         p.startsWith('/node_modules/') ||
         /\.[a-z0-9]+$/i.test(p)
       ) {
         return next();
       }
-      const ua = String(req.headers['user-agent'] || '');
-      if (crawlerUaPattern.test(ua)) {
-        return void renderSeoInjectedHtml(req, res);
-      }
-      return next();
-    });
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+      return void renderSeoInjectedHtml(req, res, path.resolve(__dirname, 'index.html'), {
+        transformHtml: (raw) => vite.transformIndexHtml(req.originalUrl, raw),
+        skipCache: true,
+      });
     });
     app.use(vite.middlewares);
   } else {

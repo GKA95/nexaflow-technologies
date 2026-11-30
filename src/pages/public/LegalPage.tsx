@@ -11,19 +11,27 @@ export function LegalPage({ type }: { type: LegalType }) {
   const meta: Record<LegalType, { title: string; content: string }> = {
     privacy: {
       title: 'Privacy Policy',
-      content: settings?.legalPrivacy || '',
+      content:
+        settings?.legalPrivacy?.trim() ||
+        'NexaFlow Technologies collects only the information you submit through consultation enquiries, learner registration, and course enrolments. Payment processing is handled via Paystack and no payment card numbers are stored on our servers. Essential session cookies secure authenticated accounts, while optional analytics are only enabled with explicit consent.',
     },
     terms: {
       title: 'Terms of Service',
-      content: settings?.legalTerms || '',
+      content:
+        settings?.legalTerms?.trim() ||
+        'By accessing NexaFlow Technologies, submitting project enquiries, or enrolling in NexaFlow Learn courses, you agree to abide by our usage policies, individual account rules, and intellectual property protections.',
     },
     cookies: {
       title: 'Cookie & Analytics Notice',
-      content: settings?.legalCookies || '',
+      content:
+        settings?.legalCookies?.trim() ||
+        'NexaFlow Technologies uses strictly necessary HTTP-only session cookies for authentication and optional consent-based analytics to measure platform performance.',
     },
     refund: {
       title: 'Course & Refund Policy',
-      content: settings?.legalRefund || '',
+      content:
+        settings?.legalRefund?.trim() ||
+        'Course enrolments activate upon verified Paystack confirmation. Duplicate charges or billing discrepancies can be reported through the Learner Support Desk.',
     },
   };
 

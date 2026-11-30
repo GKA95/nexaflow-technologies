@@ -117,13 +117,13 @@ function RouteView() {
     pageContent = <ArticleDetailPage slug={slug} />;
   } else if (path === '/contact') {
     pageContent = <ContactPage />;
-  } else if (path === '/legal/privacy') {
+  } else if (path === '/legal/privacy' || path === '/privacy') {
     pageContent = <LegalPage type="privacy" />;
-  } else if (path === '/legal/terms') {
+  } else if (path === '/legal/terms' || path === '/terms') {
     pageContent = <LegalPage type="terms" />;
-  } else if (path === '/legal/cookies') {
+  } else if (path === '/legal/cookies' || path === '/cookies') {
     pageContent = <LegalPage type="cookies" />;
-  } else if (path === '/legal/refund') {
+  } else if (path === '/legal/refund' || path === '/refund') {
     pageContent = <LegalPage type="refund" />;
   } else if (path === '/auth' || path === '/login' || path === '/auth/login') {
     pageContent = <AuthPage mode="login" />;

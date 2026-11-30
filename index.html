@@ -13,6 +13,7 @@
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
     <meta name="author" content="NexaFlow Technologies" />
+    <link rel="canonical" href="https://nexaflow-technologies.vercel.app/" />
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="alternate" type="text/markdown" href="/index.md" />
     <meta name="theme-color" content="#03051B" />
@@ -55,12 +56,39 @@
           {
             "@type": "Organization",
             "name": "NexaFlow Technologies",
+            "url": "/",
             "description": "AI automation, custom web development, data analytics, machine learning solutions, and practical technology training.",
-            "logo": "/favicon.svg"
+            "logo": "/favicon.svg",
+            "sameAs": [
+              "https://www.linkedin.com/company/nexaflow-technologies",
+              "https://github.com/nexaflow-technologies"
+            ],
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer service",
+              "email": "contact@nexaflow-technologies.com",
+              "url": "/contact"
+            },
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Accra",
+              "addressCountry": "GH"
+            }
           },
           {
             "@type": "WebSite",
-            "name": "NexaFlow Technologies"
+            "name": "NexaFlow Technologies",
+            "url": "/"
+          },
+          {
+            "@type": "ItemList",
+            "name": "NexaFlow Technologies Offerings",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "AI Automation", "url": "/solutions/ai-automation" },
+              { "@type": "ListItem", "position": 2, "name": "Web Development", "url": "/solutions/web-development" },
+              { "@type": "ListItem", "position": 3, "name": "Data Analytics", "url": "/solutions/data-analytics" },
+              { "@type": "ListItem", "position": 4, "name": "AI and Machine Learning", "url": "/solutions/ai-machine-learning" }
+            ]
           }
         ]
       }
@@ -96,7 +124,7 @@
     </script>
   </head>
   <body class="bg-[#F6F8FC] text-[#070B24] dark:bg-[#03051B] dark:text-[#F7F8FF] antialiased selection:bg-[#176BFF] selection:text-white">
-    <div id="root"></div>
+    <div id="root"><main data-ssr-seo="true"><article><h1>NexaFlow Technologies — AI, Data &amp; Digital Solutions</h1><p>NexaFlow Technologies partners with organisations to build production AI automation workflows, custom full-stack web platforms, data analytics and business intelligence pipelines, applied machine learning systems, and structured online training through NexaFlow Learn.</p><section><h2>Engineering Solutions &amp; Services</h2><article><h3><a href="/solutions/ai-automation">AI Automation</a></h3><p>Design and deploy practical AI agents and automated business workflows that reduce repetitive manual work.</p></article><article><h3><a href="/solutions/web-development">Web Development</a></h3><p>Custom websites, customer portals, and scalable full-stack platforms built for speed and security.</p></article><article><h3><a href="/solutions/data-analytics">Data Analytics</a></h3><p>Automated ETL pipelines, clean schemas, and executive BI dashboards.</p></article><article><h3><a href="/solutions/ai-machine-learning">AI and Machine Learning</a></h3><p>Predictive modelling, demand forecasting, and intelligent classification grounded in real operational data.</p></article></section><section><h2>Explore Platform &amp; Governance</h2><p>Learn more <a href="/about">about NexaFlow Technologies</a>, browse our <a href="/products">software products</a> and <a href="/learn">online courses</a>, review our <a href="/privacy">privacy policy</a>, or <a href="/contact">request a consultation</a>.</p></section></article></main><!--nf-ssr-end--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

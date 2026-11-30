@@ -56,6 +56,7 @@ export default defineConfig(() => {
             /^\/\.well-known\//,
             /^\/mcp(?:\/|$)/,
             /^\/llms\.txt$/,
+            /^\/llms-full\.txt$/,
             /^\/sitemap\.xml$/,
             /^\/sitemap\.xsl$/,
             /^\/robots\.txt$/,

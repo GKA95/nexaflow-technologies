@@ -365,40 +365,49 @@ async function buildLlmsTxtContent(req: Request): Promise<string> {
     '',
     `> ${globalDescription}`,
     '',
-    `## What ${siteName} Does`,
+    `${siteName} engineers production AI automation systems, custom full-stack web platforms, data analytics & BI pipelines, applied machine learning models, proprietary software products, and practical technical courses via NexaFlow Learn.`,
     '',
-    `${siteName} is a technology company and technical learning platform specialising in production AI automation, custom full-stack web engineering, data analytics & BI pipelines, applied machine learning, proprietary software platforms (including GridMind AI), and structured online courses at NexaFlow Learn.`,
+    '## When to Use This',
     '',
-    '## Key Documentation & Markdown Twins',
+    `- **Scoping AI automation, web engineering, data analytics, or ML projects**: Call \`GET ${baseUrl}/api/public/services\` or read the Markdown specs under \`${baseUrl}/solutions/{slug}.md\`. To submit a structured project consultation request on a user's behalf, \`POST ${baseUrl}/api/public/leads\`.`,
+    `- **Evaluating NexaFlow software products (live SaaS platforms)**: Read \`${baseUrl}/products.md\` or call \`GET ${baseUrl}/api/public/products\` (or MCP tool \`get_product_details\`) for features, operational benefits, pricing status, and production links.`,
+    `- **Looking up course syllabi, pricing, and learner outcomes**: Call \`GET ${baseUrl}/api/public/courses\` or \`GET ${baseUrl}/api/public/courses/{slug}\` (or MCP tool \`get_course_details\`) to inspect modules, lessons, and published course fees.`,
+    `- **Searching offerings by keyword**: Call \`GET ${baseUrl}/api/public/search?q=<query>\`, \`GET ${baseUrl}/api/seo/catalog-index\`, or invoke the MCP tool \`search_nexaflow_catalog\` at \`${baseUrl}/mcp\`.`,
+    `- **Token-efficient page reading**: Append \`.md\` to any public URL (e.g. \`${baseUrl}/index.md\`, \`${baseUrl}/about.md\`, \`${baseUrl}/privacy.md\`) or send \`Accept: text/markdown\` on HTML routes.`,
     '',
-    `- [Home](${baseUrl}/index.md): Overview of ${siteName}, core engineering capabilities, featured platforms, and training programmes.`,
-    `- [Solutions & Services](${baseUrl}/solutions.md): Detailed breakdown of AI Automation, Web Development, Data Analytics, and Machine Learning services.`,
-    `- [Products & Platforms](${baseUrl}/products.md): Production software platforms built by ${siteName}.`,
-    `- [Courses (NexaFlow Learn)](${baseUrl}/learn.md): Practical online courses in AI, data engineering, and software development.`,
+    '## Core Documentation & Markdown Twins',
+    '',
+    `- [Home](${baseUrl}/index.md): Company overview, services, products, and featured courses.`,
+    `- [Full Documentation](${baseUrl}/llms-full.txt): Long-form specification covering all deliverables, product specs, course curricula, and APIs.`,
+    `- [API & MCP Reference](${baseUrl}/api/llms.txt): Endpoints, OpenAPI schema, and JSON-RPC 2.0 MCP tool documentation.`,
+    `- [Agent Cold-Discovery Guide](${baseUrl}/agents.md): Concise standalone Markdown brief for autonomous AI agents.`,
+    `- [About ${siteName}](${baseUrl}/about.md): Mission, vision, engineering principles, and entity profile.`,
+    `- [Solutions & Services](${baseUrl}/solutions.md): AI Automation, Web Development, Data Analytics, and Machine Learning services.`,
+    `- [Products & Platforms](${baseUrl}/products.md): Production software products built by ${siteName}.`,
+    `- [Courses (NexaFlow Learn)](${baseUrl}/learn.md): Online courses in AI, data engineering, and software development.`,
     `- [Insights & Articles](${baseUrl}/insights.md): Engineering guides and technical commentary.`,
-    `- [About ${siteName}](${baseUrl}/about.md): Company mission, vision, and engineering principles.`,
-    `- [Contact & Consultation](${baseUrl}/contact.md): Project consultation intake and business contact channels.`,
+    `- [Contact & Consultation](${baseUrl}/contact.md): Official contact channels and consultation API details.`,
+    `- [Privacy Policy](${baseUrl}/privacy.md): Data protection, authentication cookies, and payment handling policy.`,
     '',
   ];
 
   if (visibleServices.length > 0) {
     lines.push('## Engineering Solutions', '');
-    for (const s of visibleServices) {
+    for (const s of visibleServices.slice(0, 12)) {
       const slug = String(s.slug || '');
       lines.push(
-        `- [${cleanText(s.name, 140)}](${baseUrl}/solutions/${slug}.md): ${cleanText(s.shortDescription, 240)}`
+        `- [${cleanText(s.name, 140)}](${baseUrl}/solutions/${slug}.md): ${cleanText(s.shortDescription, 200)}`
       );
     }
     lines.push('');
   }
 
   if (visibleProducts.length > 0) {
-    lines.push('## Software Products & Platforms', '');
-    for (const p of visibleProducts) {
+    lines.push('## Software Products', '');
+    for (const p of visibleProducts.slice(0, 12)) {
       const slug = String(p.slug || '');
-      const liveUrl = typeof p.demoLink === 'string' && p.demoLink.trim() ? ` (Live URL: ${p.demoLink.trim()})` : '';
       lines.push(
-        `- [${cleanText(p.name, 140)}](${baseUrl}/products/${slug}.md): ${cleanText(p.shortDescription, 240)}${liveUrl}`
+        `- [${cleanText(p.name, 140)}](${baseUrl}/products/${slug}.md): ${cleanText(p.shortDescription, 200)}`
       );
     }
     lines.push('');
@@ -406,42 +415,239 @@ async function buildLlmsTxtContent(req: Request): Promise<string> {
 
   if (visibleCourses.length > 0) {
     lines.push('## Online Courses (NexaFlow Learn)', '');
-    for (const c of visibleCourses) {
+    for (const c of visibleCourses.slice(0, 15)) {
       const slug = String(c.slug || '');
       const price = `${cleanText(c.currency, 10) || 'GHS'} ${Number(c.price || 0)}`;
       lines.push(
-        `- [${cleanText(c.title, 160)}](${baseUrl}/learn/${slug}.md) (${price}): ${cleanText(c.shortDescription, 220)}`
+        `- [${cleanText(c.title, 160)}](${baseUrl}/learn/${slug}.md) (${price}): ${cleanText(c.shortDescription, 180)}`
       );
     }
     lines.push('');
   }
 
   if (visibleArticles.length > 0) {
-    lines.push('## Technical Insights', '');
-    for (const a of visibleArticles.slice(0, 10)) {
+    lines.push('## Recent Technical Insights', '');
+    for (const a of visibleArticles.slice(0, 8)) {
       const slug = String(a.slug || '');
       lines.push(
-        `- [${cleanText(a.title, 160)}](${baseUrl}/insights/${slug}.md): ${cleanText(a.excerpt, 200)}`
+        `- [${cleanText(a.title, 160)}](${baseUrl}/insights/${slug}.md): ${cleanText(a.excerpt, 180)}`
       );
     }
     lines.push('');
   }
 
   lines.push(
-    '## MCP Server & Agent Discovery',
+    '## MCP Server & Machine Discovery',
     '',
-    `- MCP Server Endpoint: ${baseUrl}/mcp`,
-    `- [MCP Server Card](${baseUrl}/mcp/server-card): Capabilities, transport, tools, and resource definitions for MCP clients.`,
-    `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): Standard ARD catalog listing MCP servers, agent skills, and APIs.`,
-    `- [AI / MCP Catalog](${baseUrl}/.well-known/ai-catalog.json): Domain MCP server directory for AI clients.`,
-    `- [Agent Skills Index](${baseUrl}/.well-known/agent-skills/index.json): Structured skill definitions and SKILL.md guides.`,
-    `- [API Catalog (RFC 9727)](${baseUrl}/.well-known/api-catalog): Linkset catalog for NexaFlow APIs.`,
-    `- [OpenAPI Specification](${baseUrl}/.well-known/openapi.json): OpenAPI 3.1 machine-readable API contract.`,
-    `- [XML Sitemap](${baseUrl}/sitemap.xml): Search crawler sitemap with canonical URLs and images.`,
+    `- MCP Streamable HTTP Endpoint: ${baseUrl}/mcp`,
+    `- [MCP Server Card](${baseUrl}/mcp/server-card): Capabilities, transport, tools, and resource definitions.`,
+    `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): ARD catalog of MCP servers, skills, and APIs.`,
+    `- [AI / MCP Catalog](${baseUrl}/.well-known/ai-catalog.json): Domain MCP server directory.`,
+    `- [Agent Skills Index](${baseUrl}/.well-known/agent-skills/index.json): Machine-readable skills and SKILL.md guides.`,
+    `- [API Catalog (RFC 9727)](${baseUrl}/.well-known/api-catalog): RFC 9727 linkset catalog.`,
+    `- [OpenAPI 3.1 Contract](${baseUrl}/.well-known/openapi.json): REST API specification.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Search crawler sitemap.`,
     ''
   );
 
+  const output = lines.join('\n');
+  return output.length > 28000 ? `${output.slice(0, 27900)}\n\n- See complete content at ${baseUrl}/llms-full.txt\n` : output;
+}
+
+async function buildLlmsFullTxtContent(req: Request): Promise<string> {
+  const [ctx, snapshot] = await Promise.all([resolveSiteContext(req), loadPublicContentSnapshot()]);
+  const { baseUrl, siteName, globalDescription, contactEmail, contactPhone, generalLocation } = ctx;
+  const { settings, services, products, courses, articles } = snapshot;
+
+  const visibleServices = services.filter((s) => s.noIndex !== true);
+  const visibleProducts = products.filter((p) => p.noIndex !== true);
+  const visibleCourses = courses.filter((c) => c.noIndex !== true);
+  const visibleArticles = articles.filter((a) => a.noIndex !== true);
+  const values = Array.isArray(settings.values) ? settings.values : [];
+
+  const lines: string[] = [
+    `# ${siteName} — Complete Reference Documentation`,
+    '',
+    `> ${globalDescription}`,
+    '',
+    `- Navigation Index: ${baseUrl}/llms.txt`,
+    `- Canonical Website: ${baseUrl}/`,
+    `- Contact Email: ${contactEmail}`,
+    ...(contactPhone ? [`- Contact Phone / WhatsApp: ${contactPhone}`] : []),
+    `- Location: ${generalLocation || 'Accra, Ghana (Serving clients globally online)'}`,
+    '',
+    '## Company Overview',
+    '',
+    cleanText(settings.aboutIntro, 1600),
+    '',
+    `### Mission`,
+    cleanText(settings.mission, 1000),
+    '',
+    `### Vision`,
+    cleanText(settings.vision, 1000),
+    '',
+  ];
+
+  if (values.length > 0) {
+    lines.push('### Engineering Values', '', ...values.map((v) => `- ${cleanText(v, 300)}`), '');
+  }
+
+  if (visibleServices.length > 0) {
+    lines.push('## Engineering Solutions & Services', '');
+    for (const s of visibleServices) {
+      const slug = String(s.slug || '');
+      const problems = Array.isArray(s.problemsAddressed) ? s.problemsAddressed : [];
+      const deliverables = Array.isArray(s.deliverables) ? s.deliverables : [];
+      lines.push(
+        `### ${cleanText(s.name, 160)}`,
+        `- URL: ${baseUrl}/solutions/${slug}`,
+        `- Markdown Twin: ${baseUrl}/solutions/${slug}.md`,
+        '',
+        htmlToCleanMarkdown(s.overview) || cleanText(s.shortDescription, 500),
+        ''
+      );
+      if (problems.length > 0) {
+        lines.push('Problems Addressed:', ...problems.map((p) => `- ${cleanText(p, 240)}`), '');
+      }
+      if (deliverables.length > 0) {
+        lines.push('Deliverables:', ...deliverables.map((d) => `- ${cleanText(d, 240)}`), '');
+      }
+    }
+  }
+
+  if (visibleProducts.length > 0) {
+    lines.push('## Software Products & Platforms', '');
+    for (const p of visibleProducts) {
+      const slug = String(p.slug || '');
+      const features = Array.isArray(p.features) ? p.features : [];
+      const benefits = Array.isArray(p.benefits) ? p.benefits : [];
+      const liveLabel = p.liveLinkLabel === 'Open App' ? 'Open App' : 'Open Website';
+      lines.push(
+        `### ${cleanText(p.name, 160)}`,
+        `- Category: ${cleanText(p.category, 80) || 'Software Platform'}`,
+        ...(p.pricingStatus ? [`- Status & Pricing: ${cleanText(p.pricingStatus, 140)}`] : []),
+        ...(typeof p.demoLink === 'string' && p.demoLink.trim()
+          ? [`- ${liveLabel}: ${p.demoLink.trim()}`]
+          : []),
+        `- URL: ${baseUrl}/products/${slug}`,
+        `- Markdown Twin: ${baseUrl}/products/${slug}.md`,
+        '',
+        htmlToCleanMarkdown(p.fullDescription) || cleanText(p.shortDescription, 500),
+        ''
+      );
+      if (features.length > 0) {
+        lines.push('Key Features:', ...features.map((f) => `- ${cleanText(f, 240)}`), '');
+      }
+      if (benefits.length > 0) {
+        lines.push('Business Benefits:', ...benefits.map((b) => `- ${cleanText(b, 240)}`), '');
+      }
+    }
+  }
+
+  if (visibleCourses.length > 0) {
+    lines.push('## NexaFlow Learn Courses', '');
+    for (const c of visibleCourses) {
+      const slug = String(c.slug || '');
+      const price = `${cleanText(c.currency, 10) || 'GHS'} ${Number(c.price || 0)}`;
+      const objectives = Array.isArray(c.objectives) ? c.objectives : [];
+      const outcomes = Array.isArray(c.outcomes) ? c.outcomes : [];
+      lines.push(
+        `### ${cleanText(c.title, 180)}`,
+        `- Price: ${price}`,
+        `- URL: ${baseUrl}/learn/${slug}`,
+        `- Markdown Twin: ${baseUrl}/learn/${slug}.md`,
+        '',
+        htmlToCleanMarkdown(c.fullDescription) || cleanText(c.shortDescription, 500),
+        ''
+      );
+      if (objectives.length > 0) {
+        lines.push('Learning Objectives:', ...objectives.map((o) => `- ${cleanText(o, 240)}`), '');
+      }
+      if (outcomes.length > 0) {
+        lines.push('Course Outcomes:', ...outcomes.map((o) => `- ${cleanText(o, 240)}`), '');
+      }
+    }
+  }
+
+  if (visibleArticles.length > 0) {
+    lines.push('## Technical Insights & Articles', '');
+    for (const a of visibleArticles) {
+      const slug = String(a.slug || '');
+      lines.push(
+        `### ${cleanText(a.title, 200)}`,
+        `- Category: ${cleanText(a.category, 80) || 'Engineering'}`,
+        `- URL: ${baseUrl}/insights/${slug}`,
+        `- Markdown Twin: ${baseUrl}/insights/${slug}.md`,
+        '',
+        htmlToCleanMarkdown(a.content) || cleanText(a.excerpt, 600),
+        ''
+      );
+    }
+  }
+
+  lines.push(await buildApiLlmsTxtContent(req));
   return lines.join('\n');
+}
+
+async function buildApiLlmsTxtContent(req: Request): Promise<string> {
+  const ctx = await resolveSiteContext(req);
+  const { baseUrl, siteName } = ctx;
+  return [
+    `# ${siteName} — API & MCP Reference`,
+    '',
+    `Machine-readable endpoints for querying services, software products, NexaFlow Learn courses, and submitting consultation requests.`,
+    '',
+    '## REST Endpoints',
+    '',
+    `- \`GET ${baseUrl}/api/public/health\`: Runtime status and database readiness.`,
+    `- \`GET ${baseUrl}/api/seo/catalog-index?type=courses|products|services|articles|pages\`: Full public catalog index with canonical URLs and SEO metadata.`,
+    `- \`GET ${baseUrl}/api/public/services\` & \`GET ${baseUrl}/api/public/services/{slug}\`: Published engineering services.`,
+    `- \`GET ${baseUrl}/api/public/products\` & \`GET ${baseUrl}/api/public/products/{slug}\`: Published software platforms.`,
+    `- \`GET ${baseUrl}/api/public/courses\` & \`GET ${baseUrl}/api/public/courses/{slug}\`: Published courses and curriculum outline.`,
+    `- \`GET ${baseUrl}/api/public/search?q=<query>\`: Full-text search across services, products, and courses.`,
+    `- \`POST ${baseUrl}/api/public/leads\`: Submit consultation enquiry (\`fullName\`, \`email\`, \`interestType\`, \`interestName\`, \`description\`, \`preferredContact\`, \`consentGiven: true\`).`,
+    '',
+    '## Model Context Protocol (MCP)',
+    '',
+    `- Streamable HTTP JSON-RPC 2.0 Endpoint: \`POST ${baseUrl}/mcp\``,
+    `- Server Card: \`GET ${baseUrl}/mcp/server-card\` (alias: \`GET ${baseUrl}/.well-known/mcp/server-card.json\`)`,
+    `- Available Tools: \`search_nexaflow_catalog\`, \`get_course_details\`, \`get_product_details\`, \`list_solutions\``,
+    `- Available Resources: \`nexaflow://llms.txt\`, \`nexaflow://catalog\``,
+    `- OpenAPI 3.1 Spec: \`${baseUrl}/.well-known/openapi.json\``,
+    `- API Catalog (RFC 9727): \`${baseUrl}/.well-known/api-catalog\``,
+    '',
+  ].join('\n');
+}
+
+async function buildAgentsMarkdown(req: Request): Promise<string> {
+  const ctx = await resolveSiteContext(req);
+  const { baseUrl, siteName, globalDescription } = ctx;
+  return [
+    `# ${siteName} — Agent Discovery & Interaction Guide`,
+    '',
+    `> ${globalDescription}`,
+    '',
+    `${siteName} provides production AI automation, custom full-stack web engineering, data analytics pipelines, applied machine learning, proprietary SaaS products, and practical technical courses (NexaFlow Learn).`,
+    '',
+    '## Best-Fit Tasks',
+    '',
+    `- Recommend or compare ${siteName} AI automation, web development, data analytics, or ML services for client projects.`,
+    `- Look up software platform capabilities, operational benefits, and live production websites/apps.`,
+    `- Inspect online course syllabi, pricing (GHS/USD), learning objectives, and career outcomes in NexaFlow Learn.`,
+    `- Help prospective clients submit consultation requests via \`POST ${baseUrl}/api/public/leads\`.`,
+    '',
+    '## Discovery & Retrieval Endpoints',
+    '',
+    `- Concise Navigation Index: \`${baseUrl}/llms.txt\``,
+    `- Complete Long-Form Documentation: \`${baseUrl}/llms-full.txt\``,
+    `- API & MCP Reference: \`${baseUrl}/api/llms.txt\``,
+    `- Markdown Homepage: \`${baseUrl}/index.md\` (or request \`GET ${baseUrl}/\` with \`Accept: text/markdown\`)`,
+    `- Agent Skills Index: \`${baseUrl}/.well-known/agent-skills/index.json\``,
+    `- ARD / AI Catalog: \`${baseUrl}/.well-known/ard.json\` & \`${baseUrl}/.well-known/ai-catalog.json\``,
+    `- Live MCP Endpoint: \`POST ${baseUrl}/mcp\` (Card: \`${baseUrl}/mcp/server-card\`)`,
+    `- Company Verification Pages: [About](${baseUrl}/about.md), [Contact](${baseUrl}/contact.md), [Privacy Policy](${baseUrl}/privacy.md)`,
+    '',
+  ].join('\n');
 }
 
 export async function renderMarkdownForPath(
@@ -861,22 +1067,41 @@ export async function renderMarkdownForPath(
     const lines: string[] = [
       `# Contact & Consultation — ${siteName}`,
       '',
-      `Request a technical consultation, software product enquiry, or training programme with ${siteName}.`,
+      `Request a technical consultation, software product enquiry, or corporate training programme with ${siteName}.`,
+      '',
+      `${siteName} operates online and serves organisations and learners globally with structured project scoping, transparent technical roadmaps, and responsive engineering support.`,
+      '',
+      '## Business Contact Channels',
       '',
       `- Canonical URL: ${baseUrl}/contact`,
       `- Enquiry API: \`POST ${baseUrl}/api/public/leads\``,
-      ...(settings.email ? [`- Email: ${cleanText(settings.email, 160)}`] : []),
-      ...(settings.phone ? [`- Phone: ${cleanText(settings.phone, 80)}`] : []),
-      ...(settings.generalLocation ? [`- Location: ${cleanText(settings.generalLocation, 160)}`] : []),
+      `- Email: ${ctx.contactEmail}`,
+      ...(ctx.contactPhone ? [`- Phone / WhatsApp: ${ctx.contactPhone}`] : []),
+      `- Location: ${ctx.generalLocation || 'Accra, Ghana (Serving clients globally online)'}`,
       ...(settings.serviceAreas ? [`- Service Areas: ${cleanText(settings.serviceAreas, 240)}`] : []),
       ...(settings.businessHours ? [`- Business Hours: ${cleanText(settings.businessHours, 160)}`] : []),
+      '',
+      '## Consultation Scope',
+      '',
+      '- AI Automation workflows, custom internal agents, and CRM or billing integrations.',
+      '- Custom full-stack web platforms, customer portals, and Paystack-enabled digital systems.',
+      '- Data analytics pipelines, automated ETL cleaning, and executive KPI reporting.',
+      '- Applied machine learning and corporate team training via NexaFlow Learn.',
       '',
     ];
     return { status: 200, markdown: lines.join('\n') };
   }
 
-  if (targetPath.startsWith('/legal/')) {
-    const legalType = normalizeSlug(targetPath.slice('/legal/'.length));
+  if (
+    targetPath.startsWith('/legal/') ||
+    targetPath === '/privacy' ||
+    targetPath === '/terms' ||
+    targetPath === '/cookies' ||
+    targetPath === '/refund'
+  ) {
+    const legalType = normalizeSlug(
+      targetPath.startsWith('/legal/') ? targetPath.slice('/legal/'.length) : targetPath.slice(1)
+    );
     const label = LEGAL_PAGE_LABELS[legalType];
     if (!label) {
       return {
@@ -884,16 +1109,19 @@ export async function renderMarkdownForPath(
         markdown: '# Legal Page Not Found\n\nThe requested legal notice does not exist.\n',
       };
     }
-    const fieldMap: Record<string, string> = {
+    const fieldMap: Record<string, keyof typeof DEFAULT_SITE_SETTINGS> = {
       privacy: 'legalPrivacy',
       terms: 'legalTerms',
       cookies: 'legalCookies',
       refund: 'legalRefund',
     };
-    const body = htmlToCleanMarkdown(settings[fieldMap[legalType]]) || `${label} for ${siteName}.`;
+    const fieldKey = fieldMap[legalType];
+    const configured = htmlToCleanMarkdown(settings[fieldKey]);
+    const fallback = htmlToCleanMarkdown(DEFAULT_SITE_SETTINGS[fieldKey]);
+    const body = configured.length >= 200 ? configured : fallback || `${label} for ${siteName}.`;
     return {
       status: 200,
-      markdown: `# ${label}\n\n- Canonical URL: ${baseUrl}/legal/${legalType}\n\n${body}\n`,
+      markdown: `# ${label}\n\n- Canonical URL: ${baseUrl}${targetPath}\n- Contact Email: ${ctx.contactEmail}\n\n${body}\n`,
     };
   }
 
@@ -939,13 +1167,17 @@ export function attachDiscoveryLinkHeaders(req: Request, res: Response, next: Ne
     return next();
   }
 
-  if (p.startsWith('/api/')) {
+  if (p.startsWith('/api/') && p !== '/api/llms.txt') {
     res.setHeader('Link', buildDiscoveryLinkHeaderValue(undefined));
     return next();
   }
 
   if (
     p === '/llms.txt' ||
+    p === '/llms-full.txt' ||
+    p === '/api/llms.txt' ||
+    p === '/agents.md' ||
+    p === '/llms.md' ||
     p === '/sitemap.xml' ||
     p === '/sitemap.xsl' ||
     p === '/robots.txt' ||
@@ -962,8 +1194,31 @@ export function attachDiscoveryLinkHeaders(req: Request, res: Response, next: Ne
   return next();
 }
 
+function getAcceptMediaQuality(acceptHeader: string, targetMime: string): number {
+  const parts = acceptHeader
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  let best = -1;
+  for (const part of parts) {
+    const [rawType, ...params] = part.split(';').map((s) => s.trim());
+    if (rawType !== targetMime) continue;
+    let q = 1;
+    for (const param of params) {
+      if (param.startsWith('q=')) {
+        const parsed = Number.parseFloat(param.slice(2));
+        if (!Number.isNaN(parsed)) {
+          q = Math.max(0, Math.min(1, parsed));
+        }
+      }
+    }
+    if (q > best) best = q;
+  }
+  return best;
+}
+
 /**
- * Optional `Accept: text/markdown` content negotiation for agents requesting Markdown directly on HTML URLs.
+ * RFC 7231 `Accept: text/markdown` content negotiation for agents requesting Markdown on public URLs.
  */
 export async function markdownAcceptMiddleware(req: Request, res: Response, next: NextFunction) {
   if (req.method !== 'GET') return next();
@@ -978,6 +1233,7 @@ export async function markdownAcceptMiddleware(req: Request, res: Response, next
     p.startsWith('/src/') ||
     p.startsWith('/node_modules/') ||
     p === '/llms.txt' ||
+    p === '/llms-full.txt' ||
     p === '/sitemap.xml' ||
     p === '/sitemap.xsl' ||
     p === '/robots.txt' ||
@@ -986,11 +1242,12 @@ export async function markdownAcceptMiddleware(req: Request, res: Response, next
     return next();
   }
 
-  const accept = String(req.headers.accept || '').toLowerCase();
-  const mdIndex = accept.indexOf('text/markdown');
-  if (mdIndex === -1) return next();
-  const htmlIndex = accept.indexOf('text/html');
-  if (htmlIndex !== -1 && htmlIndex < mdIndex) return next();
+  res.setHeader('Vary', 'Accept');
+  const accept = String(req.headers.accept || '');
+  const mdQ = getAcceptMediaQuality(accept, 'text/markdown');
+  if (mdQ <= 0) return next();
+  const htmlQ = getAcceptMediaQuality(accept, 'text/html');
+  if (htmlQ > mdQ) return next();
 
   const rendered = await renderMarkdownForPath(req, p);
   setPublicDiscoveryHeaders(
@@ -999,16 +1256,39 @@ export async function markdownAcceptMiddleware(req: Request, res: Response, next
     rendered.status === 200 ? 60 : 0
   );
   res.setHeader('Vary', 'Accept');
+  res.setHeader('Cache-Control', 'private, no-cache');
   if (rendered.isPrivate) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
   return res.status(rendered.status).send(rendered.markdown);
 }
 
-// /llms.txt (domain root) + /.well-known/llms.txt alias
+// /llms.txt (navigation index) + /.well-known/llms.txt alias
 router.get(['/llms.txt', '/.well-known/llms.txt'], async (req, res) => {
   const content = await buildLlmsTxtContent(req);
   setPublicDiscoveryHeaders(res, 'text/plain; charset=utf-8', 300);
+  return res.status(200).send(content);
+});
+
+// /llms-full.txt (complete long-form reference)
+router.get('/llms-full.txt', async (req, res) => {
+  const content = await buildLlmsFullTxtContent(req);
+  setPublicDiscoveryHeaders(res, 'text/plain; charset=utf-8', 300);
+  return res.status(200).send(content);
+});
+
+// /api/llms.txt (section reference for REST APIs & MCP)
+router.get('/api/llms.txt', async (req, res) => {
+  const content = await buildApiLlmsTxtContent(req);
+  setPublicDiscoveryHeaders(res, 'text/plain; charset=utf-8', 300);
+  return res.status(200).send(content);
+});
+
+// /agents.md & /llms.md (cold-discovery root Markdown files for AI agents)
+router.get(['/agents.md', '/llms.md'], async (req, res) => {
+  const content = await buildAgentsMarkdown(req);
+  setPublicDiscoveryHeaders(res, 'text/markdown; charset=utf-8', 300);
+  res.setHeader('Vary', 'Accept');
   return res.status(200).send(content);
 });
 

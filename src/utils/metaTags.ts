@@ -151,13 +151,86 @@ export function resolveRouteMeta(params: {
     ogTitle = seo?.ogTitle?.trim() || seo?.title?.trim() || globalOgTitle || title;
     ogDescription =
       seo?.ogDescription?.trim() || seo?.description?.trim() || globalOgDescription || description;
-    structuredData = {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: siteName,
-      url: canonicalOrigin,
-      description,
-    };
+    const configuredSocial = Object.values(settings?.socialLinks || {})
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u) => /^https?:\/\//i.test(u));
+    const sameAsSet = new Set<string>(configuredSocial);
+    if (settings?.googleBusinessProfileUrl?.trim()) {
+      sameAsSet.add(settings.googleBusinessProfileUrl.trim());
+    }
+    if (!Array.from(sameAsSet).some((u) => /linkedin\.com/i.test(u))) {
+      sameAsSet.add('https://www.linkedin.com/company/nexaflow-technologies');
+    }
+    if (!Array.from(sameAsSet).some((u) => /github\.com/i.test(u))) {
+      sameAsSet.add('https://github.com/nexaflow-technologies');
+    }
+    const homeItems: Array<Record<string, unknown>> = [];
+    for (const s of services) {
+      homeItems.push({
+        '@type': 'ListItem',
+        position: homeItems.length + 1,
+        name: s.name,
+        url: `${canonicalOrigin}/solutions/${s.slug}`,
+      });
+    }
+    for (const p of products) {
+      homeItems.push({
+        '@type': 'ListItem',
+        position: homeItems.length + 1,
+        name: p.name,
+        url: `${canonicalOrigin}/products/${p.slug}`,
+      });
+    }
+    for (const c of featuredCourses) {
+      homeItems.push({
+        '@type': 'ListItem',
+        position: homeItems.length + 1,
+        name: c.title,
+        url: `${canonicalOrigin}/learn/${c.slug}`,
+      });
+    }
+    const loc = settings?.generalLocation?.trim() || 'Accra, GH';
+    const locParts = loc.split(',').map((p) => p.trim()).filter(Boolean);
+    structuredData = [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: siteName,
+        url: canonicalOrigin,
+        description,
+        logo: resolveAbsoluteUrl('/favicon.svg', browserOrigin, '/favicon.svg'),
+        sameAs: Array.from(sameAsSet),
+        contactPoint: {
+          '@type': 'ContactPoint',
+          contactType: 'customer service',
+          email: settings?.email?.trim() || 'contact@nexaflow-technologies.com',
+          ...(settings?.phone?.trim() || settings?.whatsapp?.trim()
+            ? { telephone: settings?.phone?.trim() || settings?.whatsapp?.trim() }
+            : {}),
+          url: `${canonicalOrigin}/contact`,
+        },
+        address: {
+          '@type': 'PostalAddress',
+          addressLocality: locParts[0] || 'Accra',
+          addressCountry: locParts.length > 1 ? locParts[locParts.length - 1] : 'GH',
+          streetAddress: loc,
+        },
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: siteName,
+        url: canonicalOrigin,
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: `${siteName} Solutions, Products & Courses`,
+        url: canonicalOrigin,
+        numberOfItems: homeItems.length,
+        itemListElement: homeItems,
+      },
+    ];
   } else if (cleanPath === '/about') {
     applyPageSeo(findSeo('about'), `About ${siteName} | ${titleSuffix}`, globalDescription);
   } else if (cleanPath === '/solutions') {
@@ -256,8 +329,16 @@ export function resolveRouteMeta(params: {
       `Contact & Consultation | ${titleSuffix}`,
       globalDescription
     );
-  } else if (cleanPath.startsWith('/legal/')) {
-    const type = cleanPath.slice('/legal/'.length);
+  } else if (
+    cleanPath.startsWith('/legal/') ||
+    cleanPath === '/privacy' ||
+    cleanPath === '/terms' ||
+    cleanPath === '/cookies' ||
+    cleanPath === '/refund'
+  ) {
+    const type = cleanPath.startsWith('/legal/')
+      ? cleanPath.slice('/legal/'.length)
+      : cleanPath.slice(1);
     const legalNames: Record<string, string> = {
       privacy: 'Privacy Policy',
       terms: 'Terms of Service',
