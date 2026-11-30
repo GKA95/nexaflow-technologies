@@ -1230,26 +1230,54 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     assert.equal(openApiRes.status, 200);
 
     const ard = (await ardRes.json()) as {
-      servers?: Array<{ url?: string; serverCardUrl?: string }>;
+      servers?: Array<{
+        $schema?: string;
+        name?: string;
+        description?: string;
+        version?: string;
+        serverUrl?: string;
+        remotes?: Array<{ type?: string; url?: string }>;
+        tools?: unknown;
+        url?: string;
+        serverCardUrl?: string;
+        card?: Record<string, unknown>;
+      }>;
       resources?: Array<{ type?: string; url?: string }>;
     };
     const aiCat = (await aiCatRes.json()) as typeof ard;
     const card = (await cardRes.json()) as {
+      $schema?: string;
       name?: string;
-      url?: string;
-      tools?: Array<{ name?: string }>;
+      description?: string;
+      version?: string;
+      serverUrl?: string;
+      remotes?: Array<{ type?: string; url?: string }>;
+      tools?: unknown;
     };
     const apiCat = (await apiCatRes.json()) as { linkset?: Array<Record<string, unknown>> };
     const openApi = (await openApiRes.json()) as { openapi?: string; paths?: Record<string, unknown> };
+
+    const EXPECTED_SCHEMA = 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json';
+    assert.equal(card.$schema, EXPECTED_SCHEMA);
+    assert.match(String(card.name), /^[a-z0-9-]+(\.[a-z0-9-]+)+\/[a-z0-9-]+$/);
+    assert.ok(card.description && card.description.length <= 100);
+    assert.equal(card.version, '1.0.0');
+    assert.ok(card.serverUrl?.endsWith('/mcp'));
+    assert.equal(card.remotes?.[0]?.url, card.serverUrl);
+    assert.equal('tools' in card, false, 'Server card must omit tools[] per extension schema');
+
+    assert.equal(aiCat.servers?.[0]?.$schema, EXPECTED_SCHEMA);
+    assert.equal(aiCat.servers?.[0]?.name, card.name);
+    assert.equal(aiCat.servers?.[0]?.remotes?.[0]?.url, card.serverUrl);
+    assert.equal('tools' in (aiCat.servers?.[0] || {}), false);
+    assert.equal(aiCat.servers?.[0]?.card?.$schema, EXPECTED_SCHEMA);
+    assert.equal('tools' in (aiCat.servers?.[0]?.card || {}), false);
 
     assert.ok(ard.servers?.[0]?.url?.endsWith('/mcp'));
     assert.ok(ard.servers?.[0]?.serverCardUrl?.endsWith('/mcp/server-card'));
     assert.ok(aiCat.servers?.[0]?.url?.endsWith('/mcp'));
     assert.ok(ard.resources?.some((r) => r.type === 'mcp-server'));
     assert.ok(ard.resources?.some((r) => r.type === 'agent-skills'));
-    assert.equal(card.name, 'nexaflow-catalog-mcp');
-    assert.ok(card.url?.endsWith('/mcp'));
-    assert.ok(Array.isArray(card.tools) && card.tools.length >= 3);
     assert.match(String(apiCatRes.headers.get('content-type')), /application\/linkset\+json/i);
     assert.ok(Array.isArray(apiCat.linkset) && apiCat.linkset.length >= 1);
     assert.equal(openApi.openapi, '3.1.0');
@@ -1262,14 +1290,25 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
     });
     assert.equal(mcpInitRes.status, 200);
     const mcpInit = (await mcpInitRes.json()) as { result?: { serverInfo?: { name?: string } } };
-    assert.equal(mcpInit.result?.serverInfo?.name, 'nexaflow-catalog-mcp');
+    assert.equal(mcpInit.result?.serverInfo?.name, card.name);
+
+    const mcpListToolsRes = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+    });
+    assert.equal(mcpListToolsRes.status, 200);
+    const mcpListTools = (await mcpListToolsRes.json()) as {
+      result?: { tools?: Array<{ name?: string }> };
+    };
+    assert.ok(Array.isArray(mcpListTools.result?.tools) && mcpListTools.result!.tools.length >= 3);
 
     const mcpToolRes = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         jsonrpc: '2.0',
-        id: 2,
+        id: 3,
         method: 'tools/call',
         params: { name: 'get_product_details', arguments: { slug: 'gridmind-ai' } },
       }),
@@ -1279,6 +1318,78 @@ describe('Agentic Discovery, llms.txt, MCP Catalog, RFC 8288 Link headers & Mark
       result?: { content?: Array<{ text?: string }> };
     };
     assert.match(String(mcpTool.result?.content?.[0]?.text), /GridMind AI/);
+  });
+
+  test('returns real HTTP 404 with Markdown error body pointing to llms.txt and sitemap for unknown routes', async () => {
+    const res = await fetch(`${baseUrl}/some-path-that-does-not-exist`, {
+      headers: { Accept: 'text/markdown' },
+    });
+    assert.equal(res.status, 404);
+    assert.match(String(res.headers.get('content-type')), /text\/markdown/i);
+    assert.match(String(res.headers.get('vary')), /\bAccept\b/i);
+    const body = await res.text();
+    assert.match(body, /^#\s+/);
+    assert.ok(body.length >= 100);
+    assert.equal(/<!doctype html>/i.test(body), false);
+    assert.match(body, /\/llms\.txt/);
+    assert.match(body, /\/sitemap\.xml/);
+    assert.match(body, /\/index\.md/);
+
+    const mdMissingRes = await fetch(`${baseUrl}/some-path-that-does-not-exist.md`);
+    assert.equal(mdMissingRes.status, 404);
+    assert.match(String(mdMissingRes.headers.get('content-type')), /text\/markdown/i);
+    assert.match(await mdMissingRes.text(), /\/llms\.txt/);
+  });
+
+  test('registers WebMCP tools via document.modelContext.registerTool() with navigator.modelContext trailing fallback', async () => {
+    const { registerNexaFlowWebMcpTools } = await import('../src/utils/webmcp.js');
+    const docTools: Array<{ name: string; execute: (args: Record<string, unknown>) => unknown }> = [];
+    const navTools: Array<{ name: string }> = [];
+    const navigatedPaths: string[] = [];
+
+    // 1. Both document.modelContext and navigator.modelContext present -> document.modelContext MUST win
+    const cleanupDoc = registerNexaFlowWebMcpTools({
+      navigate: (to) => navigatedPaths.push(to),
+      doc: {
+        modelContext: {
+          registerTool: (tool: { name: string; execute: (args: Record<string, unknown>) => unknown }) => {
+            docTools.push(tool);
+            return { unregister: () => {} };
+          },
+        },
+      },
+      nav: {
+        modelContext: {
+          registerTool: (tool: { name: string }) => {
+            navTools.push(tool);
+          },
+        },
+      },
+    });
+    assert.ok(docTools.length >= 5, 'Should register >= 5 WebMCP tools on document.modelContext');
+    assert.equal(navTools.length, 0, 'Should not call navigator.modelContext when document.modelContext exists');
+    const navTool = docTools.find((t) => t.name === 'navigate_nexaflow_page');
+    assert.ok(navTool);
+    navTool.execute({ path: '/solutions' });
+    assert.deepEqual(navigatedPaths, ['/solutions']);
+    cleanupDoc();
+
+    // 2. Fallback when document.modelContext is absent -> uses navigator.modelContext.registerTool
+    const fallbackTools: string[] = [];
+    const cleanupNav = registerNexaFlowWebMcpTools({
+      navigate: () => {},
+      doc: {},
+      nav: {
+        modelContext: {
+          registerTool: (tool: { name: string }) => {
+            fallbackTools.push(tool.name);
+          },
+        },
+      },
+    });
+    assert.ok(fallbackTools.includes('search_nexaflow_catalog'));
+    assert.ok(fallbackTools.includes('submit_consultation_enquiry'));
+    cleanupNav();
   });
 
   test('advertises RFC 8288 Link headers and <link rel="alternate" type="text/markdown"> pointing to real Markdown starting with #', async () => {

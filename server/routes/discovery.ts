@@ -163,97 +163,122 @@ function setPublicDiscoveryHeaders(res: Response, contentType: string, cacheSeco
   );
 }
 
+const MCP_TOOLS = [
+  {
+    name: 'search_nexaflow_catalog',
+    description:
+      'Search published NexaFlow Technologies AI solutions, software products, and NexaFlow Learn courses by keyword.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Keyword or phrase to match against offerings (optional).',
+        },
+      },
+    },
+  },
+  {
+    name: 'get_course_details',
+    description:
+      'Retrieve syllabus modules, published lessons, pricing, and metadata for a NexaFlow Learn course by slug.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Course URL slug.' },
+      },
+      required: ['slug'],
+    },
+  },
+  {
+    name: 'get_product_details',
+    description:
+      'Retrieve features, benefits, pricing status, and live URL for a NexaFlow software product by slug.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Product URL slug (e.g. gridmind-ai).' },
+      },
+      required: ['slug'],
+    },
+  },
+  {
+    name: 'list_solutions',
+    description: 'List all published NexaFlow AI, Data, and Web Engineering solutions.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+];
+
+const MCP_RESOURCES = [
+  {
+    uri: 'nexaflow://llms.txt',
+    name: 'NexaFlow llms.txt',
+    description: 'AI-readable overview of NexaFlow Technologies and links to Markdown twins.',
+    mimeType: 'text/plain',
+  },
+  {
+    uri: 'nexaflow://catalog',
+    name: 'NexaFlow Public Catalog',
+    description: 'Consolidated JSON directory of published services, products, and courses.',
+    mimeType: 'application/json',
+  },
+];
+
+function buildReverseDnsServerName(baseUrl: string): string {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    if (
+      !hostname ||
+      hostname === 'localhost' ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) ||
+      hostname.includes(':')
+    ) {
+      return 'com.nexaflowtech/mcp';
+    }
+    const parts = hostname.split('.').filter(Boolean);
+    if (parts.length < 2) return 'com.nexaflowtech/mcp';
+    return `${parts.reverse().join('.')}/mcp`;
+  } catch {
+    return 'com.nexaflowtech/mcp';
+  }
+}
+
 function buildMcpServerCard(baseUrl: string, siteName: string) {
   const serverUrl = `${baseUrl}/mcp`;
+  const rawDescription = `${siteName} MCP server for AI solutions, products, courses, and search.`;
+  const description =
+    rawDescription.length <= 100
+      ? rawDescription
+      : 'NexaFlow MCP server for AI solutions, software products, courses, and search.';
+
   return {
-    $schema: 'https://modelcontextprotocol.io/schemas/server-card/v1.json',
-    name: 'nexaflow-catalog-mcp',
-    title: `${siteName} Knowledge & Catalog MCP Server`,
-    description:
-      'Read-only Model Context Protocol (MCP) server exposing NexaFlow Technologies AI automation solutions, GridMind AI product specifications, NexaFlow Learn courses, and technical articles.',
+    $schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
+    name: buildReverseDnsServerName(baseUrl),
+    title: `${siteName} Catalog MCP Server`,
+    description,
     version: '1.0.0',
-    protocolVersion: '2025-03-26',
-    url: serverUrl,
-    endpoint: serverUrl,
-    cardUrl: `${baseUrl}/mcp/server-card`,
-    transport: {
-      type: 'streamable-http',
-      url: serverUrl,
-    },
+    serverUrl,
+    remotes: [
+      {
+        type: 'streamable-http',
+        url: serverUrl,
+      },
+    ],
     authentication: {
       required: false,
       type: 'none',
     },
     capabilities: {
-      tools: true,
-      resources: true,
-      prompts: false,
+      tools: { listChanged: false },
+      resources: { listChanged: false },
     },
-    tools: [
-      {
-        name: 'search_nexaflow_catalog',
-        description:
-          'Search published NexaFlow Technologies AI solutions, software products, and NexaFlow Learn courses by keyword.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            query: {
-              type: 'string',
-              description: 'Keyword or phrase to match against offerings (optional).',
-            },
-          },
-        },
-      },
-      {
-        name: 'get_course_details',
-        description:
-          'Retrieve syllabus modules, published lessons, pricing, and metadata for a NexaFlow Learn course by slug.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string', description: 'Course URL slug.' },
-          },
-          required: ['slug'],
-        },
-      },
-      {
-        name: 'get_product_details',
-        description:
-          'Retrieve features, benefits, pricing status, and live URL for a NexaFlow software product by slug.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            slug: { type: 'string', description: 'Product URL slug (e.g. gridmind-ai).' },
-          },
-          required: ['slug'],
-        },
-      },
-      {
-        name: 'list_solutions',
-        description: 'List all published NexaFlow AI, Data, and Web Engineering solutions.',
-        inputSchema: { type: 'object', properties: {} },
-      },
-    ],
-    resources: [
-      {
-        uri: 'nexaflow://llms.txt',
-        name: 'NexaFlow llms.txt',
-        description: 'AI-readable overview of NexaFlow Technologies and links to Markdown twins.',
-        mimeType: 'text/plain',
-      },
-      {
-        uri: 'nexaflow://catalog',
-        name: 'NexaFlow Public Catalog',
-        description: 'Consolidated JSON directory of published services, products, and courses.',
-        mimeType: 'application/json',
-      },
-    ],
     documentation: `${baseUrl}/llms.txt`,
   };
 }
 
 function buildUnifiedCatalogPayload(baseUrl: string, siteName: string, description: string) {
   const serverCard = buildMcpServerCard(baseUrl, siteName);
+  const cardUrl = `${baseUrl}/mcp/server-card`;
   return {
     $schema: 'https://agenticresourcediscovery.org/schemas/v1/ard.json',
     version: '1.0.0',
@@ -270,14 +295,12 @@ function buildUnifiedCatalogPayload(baseUrl: string, siteName: string, descripti
     sitemap: `${baseUrl}/sitemap.xml`,
     servers: [
       {
-        name: serverCard.name,
-        title: serverCard.title,
-        description: serverCard.description,
+        ...serverCard,
         type: 'mcp',
         transport: 'streamable-http',
-        url: serverCard.url,
-        serverCardUrl: serverCard.cardUrl,
-        card_url: serverCard.cardUrl,
+        url: serverCard.serverUrl,
+        serverCardUrl: cardUrl,
+        card_url: cardUrl,
         card: serverCard,
       },
     ],
@@ -287,9 +310,9 @@ function buildUnifiedCatalogPayload(baseUrl: string, siteName: string, descripti
         type: 'mcp-server',
         name: serverCard.title,
         description: serverCard.description,
-        url: serverCard.url,
-        cardUrl: serverCard.cardUrl,
-        specUrl: serverCard.cardUrl,
+        url: serverCard.serverUrl,
+        cardUrl,
+        specUrl: cardUrl,
         transport: 'streamable-http',
       },
       {
@@ -650,6 +673,31 @@ async function buildAgentsMarkdown(req: Request): Promise<string> {
   ].join('\n');
 }
 
+function buildMarkdownNotFoundError(
+  baseUrl: string,
+  siteName: string,
+  targetPath: string,
+  detail?: string
+): string {
+  const message =
+    detail ||
+    `The requested page or resource (\`${targetPath}\`) does not exist or could not be found on ${siteName}.`;
+  return [
+    '# 404 — Page Not Found',
+    '',
+    message,
+    '',
+    '## Explore Documentation & Site Navigation',
+    '',
+    `- [Agent Navigation Index (llms.txt)](${baseUrl}/llms.txt): Directory of all ${siteName} solutions, products, courses, and APIs.`,
+    `- [Full Documentation (llms-full.txt)](${baseUrl}/llms-full.txt): Long-form markdown specification and reference.`,
+    `- [Homepage (Markdown)](${baseUrl}/index.md): Overview of ${siteName}.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical list of all public pages.`,
+    `- [Agent Guide (agents.md)](${baseUrl}/agents.md): Cold-discovery integration guide.`,
+    '',
+  ].join('\n');
+}
+
 export async function renderMarkdownForPath(
   req: Request,
   rawPagePath: string
@@ -664,17 +712,22 @@ export async function renderMarkdownForPath(
     targetPath = `/learn/${targetPath.slice('/courses/'.length)}`;
   }
 
+  const [ctx, snapshot] = await Promise.all([resolveSiteContext(req), loadPublicContentSnapshot()]);
+  const { baseUrl, siteName, globalDescription } = ctx;
+  const { dbReady, settings, services, products, courses, articles } = snapshot;
+
   if (isPrivateOrUtilityPath(targetPath)) {
     return {
       status: 404,
       isPrivate: true,
-      markdown: '# Not Available\n\nThis route is private and does not expose a public Markdown document.\n',
+      markdown: buildMarkdownNotFoundError(
+        baseUrl,
+        siteName,
+        targetPath,
+        `This route (\`${targetPath}\`) is private and does not expose a public Markdown document on ${siteName}.`
+      ),
     };
   }
-
-  const [ctx, snapshot] = await Promise.all([resolveSiteContext(req), loadPublicContentSnapshot()]);
-  const { baseUrl, siteName, globalDescription } = ctx;
-  const { dbReady, settings, services, products, courses, articles } = snapshot;
 
   if (targetPath === '/') {
     const visibleServices = services.filter((s) => s.noIndex !== true);
@@ -786,7 +839,12 @@ export async function renderMarkdownForPath(
     if (!service || service.noIndex === true) {
       return {
         status: 404,
-        markdown: `# Solution Not Found\n\nNo published solution matches \`${slug}\`.\n`,
+        markdown: buildMarkdownNotFoundError(
+          baseUrl,
+          siteName,
+          targetPath,
+          `No published engineering solution matches \`${slug}\` on ${siteName}.`
+        ),
       };
     }
     const problems = Array.isArray(service.problemsAddressed) ? service.problemsAddressed : [];
@@ -848,7 +906,12 @@ export async function renderMarkdownForPath(
     if (!product || product.noIndex === true) {
       return {
         status: 404,
-        markdown: `# Product Not Found\n\nNo published product matches \`${slug}\`.\n`,
+        markdown: buildMarkdownNotFoundError(
+          baseUrl,
+          siteName,
+          targetPath,
+          `No published software product matches \`${slug}\` on ${siteName}.`
+        ),
       };
     }
     const features = Array.isArray(product.features) ? product.features : [];
@@ -925,7 +988,12 @@ export async function renderMarkdownForPath(
     if (!course || course.noIndex === true) {
       return {
         status: 404,
-        markdown: `# Course Not Found\n\nNo published course matches \`${slug}\`.\n`,
+        markdown: buildMarkdownNotFoundError(
+          baseUrl,
+          siteName,
+          targetPath,
+          `No published NexaFlow Learn course matches \`${slug}\`.`
+        ),
       };
     }
 
@@ -1042,7 +1110,12 @@ export async function renderMarkdownForPath(
     if (!article || article.noIndex === true) {
       return {
         status: 404,
-        markdown: `# Article Not Found\n\nNo published article matches \`${slug}\`.\n`,
+        markdown: buildMarkdownNotFoundError(
+          baseUrl,
+          siteName,
+          targetPath,
+          `No published technical article matches \`${slug}\` on ${siteName}.`
+        ),
       };
     }
     const publishedIso = article.publishedAt
@@ -1106,7 +1179,12 @@ export async function renderMarkdownForPath(
     if (!label) {
       return {
         status: 404,
-        markdown: '# Legal Page Not Found\n\nThe requested legal notice does not exist.\n',
+        markdown: buildMarkdownNotFoundError(
+          baseUrl,
+          siteName,
+          targetPath,
+          `The requested legal notice (\`${targetPath}\`) does not exist on ${siteName}.`
+        ),
       };
     }
     const fieldMap: Record<string, keyof typeof DEFAULT_SITE_SETTINGS> = {
@@ -1136,7 +1214,7 @@ export async function renderMarkdownForPath(
 
   return {
     status: 404,
-    markdown: `# Page Not Found\n\nThe requested page (\`${targetPath}\`) does not exist on ${siteName}.\n`,
+    markdown: buildMarkdownNotFoundError(baseUrl, siteName, targetPath),
   };
 }
 
@@ -1237,7 +1315,7 @@ export async function markdownAcceptMiddleware(req: Request, res: Response, next
     p === '/sitemap.xml' ||
     p === '/sitemap.xsl' ||
     p === '/robots.txt' ||
-    /\.[a-z0-9]+$/i.test(p)
+    (/\.[a-z0-9]+$/i.test(p) && !/\.(html?|php)$/i.test(p))
   ) {
     return next();
   }
@@ -1324,7 +1402,14 @@ router.get('/.well-known/agent-skills/:skillName/SKILL.md', async (req, res) => 
     setPublicDiscoveryHeaders(res, 'text/markdown; charset=utf-8', 0);
     return res
       .status(404)
-      .send(`# Skill Not Found\n\nNo skill registered for \`${skillName}\`.\n`);
+      .send(
+        buildMarkdownNotFoundError(
+          ctx.baseUrl,
+          ctx.siteName,
+          req.path,
+          `No agent skill registered for \`${skillName}\` on ${ctx.siteName}.`
+        )
+      );
   }
   setPublicDiscoveryHeaders(res, 'text/markdown; charset=utf-8', 300);
   return res.status(200).send(
@@ -1541,11 +1626,8 @@ router.post('/mcp', async (req, res) => {
       jsonrpc: '2.0',
       id,
       result: {
-        protocolVersion: card.protocolVersion,
-        capabilities: {
-          tools: { listChanged: false },
-          resources: { listChanged: false },
-        },
+        protocolVersion: '2025-03-26',
+        capabilities: card.capabilities,
         serverInfo: {
           name: card.name,
           title: card.title,
@@ -1559,7 +1641,7 @@ router.post('/mcp', async (req, res) => {
     return res.status(200).json({
       jsonrpc: '2.0',
       id,
-      result: { tools: card.tools },
+      result: { tools: MCP_TOOLS },
     });
   }
 
@@ -1567,7 +1649,7 @@ router.post('/mcp', async (req, res) => {
     return res.status(200).json({
       jsonrpc: '2.0',
       id,
-      result: { resources: card.resources },
+      result: { resources: MCP_RESOURCES },
     });
   }
 

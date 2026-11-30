@@ -1,8 +1,9 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Layout } from './components/Layout';
 import { PageTransition } from './components/MotionPrimitives';
 import { AppProvider, useApp } from './context/AppContext';
+import { registerNexaFlowWebMcpTools } from './utils/webmcp';
 
 const AdminGatePage = lazy(() =>
   import('./pages/admin/AdminGatePage').then((m) => ({ default: m.AdminGatePage }))
@@ -168,10 +169,25 @@ function RouteView() {
   );
 }
 
+function WebMcpBridge() {
+  const { navigate } = useApp();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+
+  useEffect(() => {
+    return registerNexaFlowWebMcpTools({
+      navigate: (to: string) => navigateRef.current(to),
+    });
+  }, []);
+
+  return null;
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>
+        <WebMcpBridge />
         <RouteView />
       </AppProvider>
     </MotionConfig>
